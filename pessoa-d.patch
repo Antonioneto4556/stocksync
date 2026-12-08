@@ -1,0 +1,3755 @@
+diff --git a/README.md b/README.md
+index 7825841..01c772f 100644
+--- a/README.md
++++ b/README.md
+@@ -30,9 +30,9 @@ Inventário tenta debitar todos os itens em uma transação
+ | Caminho | Conteúdo | Dono |
+ |---|---|---|
+ | `inventario/` | Serviço de inventário (Spring Boot) | A |
+-| `vendas/` | Serviço de vendas (Semana 2) | B |
+-| `reposicao/` | Serviço de reposição (Semana 2) | C |
+-| `frontend/` | Shell e telas React (Semana 2) | D |
++| `vendas/` | Serviço de vendas (Spring Boot) | B |
++| `reposicao/` | Serviço de reposição (Spring Boot) | C |
++| `frontend/` | React + Vite; nginx em container | D (shell, Painel, Nova venda) + donos das telas |
+ | `infra/` | Docker Compose, Prometheus, Grafana, Zipkin e K8s | D / C |
+ | `docs/` | Contrato de eventos, arquitetura e ADRs | D com A/B/C |
+ 
+@@ -41,53 +41,72 @@ Inventário tenta debitar todos os itens em uma transação
+ | Parte | Dono | Estado |
+ |---|---|---|
+ | `inventario` — CRUD com edição e desativação, saga de venda, reposição, idempotência, outbox, DLT, métricas, tracing | A | ✅ pronto, 127 testes ([README](inventario/README.md)) |
+-| Contrato de eventos v1 | A + D | ✅ congelado em [`docs/eventos.md`](docs/eventos.md), aguarda revisão de B/C/D |
+-| Arquitetura, modelo de dados, máquinas de estado, ADR-001/002 | A | ✅ [`docs/arquitetura.md`](docs/arquitetura.md), [`docs/adr/`](docs/adr/) |
+-| Telas Estoque e Cadastros | A | ✅ em [`frontend/`](frontend/) |
+-| Compose: Kafka KRaft, Kafka UI, 3 Postgres | D | ✅ |
+-| Zipkin, Prometheus, Grafana (versão mínima + dashboard do inventário) | D | ⚠️ adicionado por A, aguarda revisão de D |
+-| Shell final, Painel, Nova venda, nginx/Dockerfile do frontend | D | ⬜ |
+-| Serviço `vendas` e tela Vendas | B | ⬜ |
+-| Serviço `reposicao`, tela Reposições e Kubernetes | C | ⬜ |
+-
+-## Subir a infraestrutura
+-
+-Requisitos: Docker Desktop com pelo menos 6 GB de memória, JDK 25 e Docker Compose v2.
++| `vendas` — POST 202 com `Idempotency-Key`, saga, outbox, DLT, métricas | B | ✅ ([README](vendas/README.md)) |
++| `reposicao` — pedido único, conclusão, outbox, DLT | C | ⚠️ serviço pronto; falta observabilidade e config por variável ([revisão](docs/revisao-d.md#5-reposicao-configuração-fixa-e-observabilidade-ausente)) |
++| Contrato de eventos v1 | A + D | ✅ congelado e revisado por D em [`docs/eventos.md`](docs/eventos.md) |
++| Compose completo (Kafka KRaft, Kafka UI, 3 Postgres, 3 serviços, frontend, Prometheus, Grafana, Zipkin) | D | ✅ `infra/docker-compose.yml`, profile `app` |
++| Observabilidade: 3 alvos no Prometheus, 4 dashboards provisionados, Zipkin, logs ECS | D | ✅ [padrão](docs/padroes/observabilidade.md) |
++| Frontend: shell, Painel, Nova venda, nginx + Dockerfile | D | ✅ em [`frontend/`](frontend/) |
++| Telas Estoque e Cadastros | A | ✅ |
++| Tela Vendas | B | ⚠️ funcionando; ajustar ao design system |
++| Tela Reposições | C | ⬜ |
++| Kubernetes | C (+ D) | ⬜ |
++| Arquitetura (C4, sequências, implantação), ADRs | A + D | ✅ [`docs/arquitetura.md`](docs/arquitetura.md), [`docs/adr/`](docs/adr/) |
++
++## Subir tudo (demo completa)
++
++Requisitos: Docker Desktop com **pelo menos 6 GB** de memória (8 GB recomendados) e Docker Compose v2. Para desenvolver também: JDK 25 e Node 22 LTS.
+ 
+ ```bash
+-cd infra
++git clone <url-do-repositorio> stocksync
++cd stocksync/infra
+ cp .env.example .env
+-docker compose up -d
++docker compose --profile app up -d --build   # primeira vez: ~5–8 min (build das 4 imagens)
++docker compose ps                            # aguarde todos "healthy"
+ ```
+ 
+-Isso sobe:
+-
+-| Serviço | URL / porta | Observação |
++| Serviço | URL / porta | Credenciais / observação |
+ |---|---|---|
+-| Kafka (externo) | `localhost:9094` | Listeners `kafka:9092` (interno) e `localhost:9094` (host) |
+-| Kafka UI | http://localhost:8090 | Criar, publicar e ler tópicos |
+-| Postgres Inventário | `localhost:5433` | Banco `inventario` |
+-| Postgres Vendas | `localhost:5434` | Banco `vendas` |
+-| Postgres Reposição | `localhost:5435` | Banco `reposicao` |
+-| Zipkin | http://localhost:9411 | Traces |
+-| Prometheus | http://localhost:9090 | Scrape de `/actuator/prometheus` |
+-| Grafana | http://localhost:3001 | `admin`/`admin`; pasta StockSync |
++| **Frontend** | http://localhost:3000 | Painel, Nova venda, Vendas, Estoque, Reposições, Cadastros |
++| Inventário | http://localhost:8081/swagger-ui.html | `/actuator/health`, `/actuator/prometheus` |
++| Vendas | http://localhost:8082/swagger-ui.html | `POST` exige header `Idempotency-Key` (UUID) |
++| Reposição | http://localhost:8083/actuator/health | `GET/POST /api/reposicoes` |
++| Kafka UI | http://localhost:8090 | tópicos, mensagens, consumer groups e lag |
++| Grafana | http://localhost:3001 | `admin` / `admin`; pasta **StockSync** (Negócio é a home) |
++| Prometheus | http://localhost:9090/targets | 3 alvos `UP` |
++| Zipkin | http://localhost:9411 | traces |
++| Kafka (host) | `localhost:9094` | interno: `kafka:9092` |
++| Postgres | `localhost:5433` / `5434` / `5435` | inventario / vendas / reposicao; `stocksync` / `stocksync` |
++
++Todas as portas ficam presas a `127.0.0.1`. Para mudar uma porta, edite `infra/.env`.
+ 
+-Para subir também o serviço de inventário:
++Só a infraestrutura (para rodar os serviços na IDE):
+ 
+ ```bash
+ cd infra
+-docker compose --profile app up -d --build
++docker compose up -d     # Kafka, Kafka UI, 3 Postgres, Prometheus, Grafana, Zipkin
+ ```
+ 
+-Verificações:
++Parar e limpar:
+ 
+ ```bash
+-curl http://localhost:8081/actuator/health
+-curl http://localhost:8081/actuator/prometheus
++docker compose --profile app down        # mantém dados
++docker compose --profile app down -v     # apaga bancos, tópicos e dashboards editados
+ ```
+ 
+-Swagger: http://localhost:8081/swagger-ui.html
++## Roteiro de teste (5 min)
++
++1. **Painel** (http://localhost:3000): os cinco cartões têm número; nenhum diz "Serviço indisponível".
++2. **Nova venda** → loja, um produto com estoque folgado, quantidade 1 → **Registrar venda**. A tela mostra `Pendente` e, em 1–2 s, `Confirmada`.
++3. **Nova venda** com quantidade maior que o "Disponível" → `Rejeitada` com o motivo; em **Estoque**, a quantidade não mudou.
++4. Em **Estoque**, escolha um item perto do mínimo e venda até ele ficar `≤` mínimo. O selo vira "Reposição #N a caminho" e o pedido aparece em `GET http://localhost:8083/api/reposicoes`.
++5. Conclua o pedido (tela Reposições ou `curl -X POST http://localhost:8083/api/reposicoes/<id>/concluir`). Em até 3 s o estoque volta e o selo fica "OK".
++6. **Kafka UI** → Topics: as mensagens de `vendas.venda-realizada`, `inventario.estoque-debitado`, `inventario.estoque-insuficiente`, `inventario.estoque-baixo` e `reposicao.*`, todos com 3 partições.
++7. **Grafana** → StockSync — Negócio: vendas confirmadas e rejeitadas; Eventos e Kafka: eventos processados por tipo.
++8. **Zipkin** → serviceName `vendas` → abra um `post /api/vendas`.
++9. Tolerância a falhas: `docker compose stop inventario`, faça uma venda (fica `Pendente`; o Painel avisa que o Inventário não responde), `docker compose start inventario`; a venda confirma sozinha.
++
++Roteiro completo da apresentação, comandos de idempotência/DLT e plano B: [`docs/roteiro-demo.md`](docs/roteiro-demo.md).
+ 
+ ## Rodar o inventário localmente
+ 
+@@ -125,6 +144,19 @@ npm install
+ npm run dev   # http://localhost:5173, proxy /api/inventario → 8081, /api/vendas → 8082, /api/reposicao → 8083
+ ```
+ 
++Em container, o nginx faz o mesmo proxy (`frontend/nginx/default.conf.template`). Detalhes em [`frontend/README.md`](frontend/README.md).
++
++## Documentação
++
++| Documento | Conteúdo |
++|---|---|
++| [`docs/eventos.md`](docs/eventos.md) | contrato de eventos v1 |
++| [`docs/arquitetura.md`](docs/arquitetura.md) | C4, sequências, modelo de dados, máquinas de estado, implantação |
++| [`docs/padroes/`](docs/padroes/) | resiliência Kafka (B) e observabilidade (D) |
++| [`docs/adr/`](docs/adr/) | decisões de arquitetura |
++| [`docs/roteiro-demo.md`](docs/roteiro-demo.md) | roteiro da apresentação e dos ensaios |
++| [`docs/revisao-d.md`](docs/revisao-d.md) | revisão cruzada de infra, observabilidade e frontend |
++
+ ## Contrato de eventos
+ 
+ Contrato v1 em [`docs/eventos.md`](docs/eventos.md). Cada serviço declara seus próprios `record`s de evento; não há módulo `common`.
+diff --git a/docs/README.md b/docs/README.md
+index 4327967..0aa9bf8 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -2,9 +2,16 @@
+ 
+ | Documento | Estado | Responsável |
+ |---|---|---|
+-| [`eventos.md`](eventos.md) | v1 congelado | A (contrato) + D (editor) |
+-| [`arquitetura.md`](arquitetura.md) | Inventário, modelo de dados e máquinas de estado prontos; C4 completo com D | A + D |
+-| [`adr/`](adr/) | ADR-001 (Database per Service), ADR-002 (saga coreografada e chave de partição) | A/B/C/D |
++| [`eventos.md`](eventos.md) | v1 congelado; revisado por D em 2026-12-04 | A (contrato) + D (editor) |
++| [`arquitetura.md`](arquitetura.md) | §1–4 (contêineres, Inventário, dados, estados) por A; §5–8 (C4, sequências, implantação, observabilidade) por D | A + D |
++| [`padroes/resiliencia-kafka.md`](padroes/resiliencia-kafka.md) | guia de idempotência, retry, DLT e outbox | B |
++| [`padroes/observabilidade.md`](padroes/observabilidade.md) | logs/MDC, métricas, tracing, dashboards e aceite do M5 | D |
++| [`adr/`](adr/) | 001/002 (A), 001/002 (B, renumerar), 007 Kafka KRaft e 008 observabilidade (D) | A/B/C/D |
++| [`ci.md`](ci.md) | pipeline e Sonar | B |
++| [`cenarios-resiliencia-vendas.md`](cenarios-resiliencia-vendas.md) | cenários de falha de Vendas | B |
++| [`revisao-compose.md`](revisao-compose.md) | checklist de B para o Compose | B |
++| [`revisao-d.md`](revisao-d.md) | revisão cruzada de D (infra, observabilidade, frontend, docs) | D |
++| [`roteiro-demo.md`](roteiro-demo.md) | roteiro da apresentação, comandos, plano B e ensaios | D |
+ 
+ ## Regras
+ 
+@@ -12,3 +19,4 @@
+ - Cada serviço duplica os `record`s dos eventos que publica e consome. Não criar módulo `common`.
+ - Toda alteração de schema é uma migration Flyway.
+ - O README de cada serviço descreve como rodar e testar aquele serviço sozinho.
++- Métrica nova entra no dashboard (JSON em `infra/grafana/dashboards/`) no mesmo PR.
+diff --git a/docs/adr/ADR-007-kafka-kraft.md b/docs/adr/ADR-007-kafka-kraft.md
+new file mode 100644
+index 0000000..624ee23
+--- /dev/null
++++ b/docs/adr/ADR-007-kafka-kraft.md
+@@ -0,0 +1,42 @@
++# ADR-007 — Kafka em modo KRaft com dois listeners
++
++- **Status:** aceito
++- **Data:** 2026-12-04
++- **Autor:** D (infraestrutura) · revisão: C
++
++> Numeração: ADR-001/002 já foram usados por A e por B (colisão registrada em [`docs/revisao-d.md`](../revisao-d.md)). D usa 007 e 008 para deixar 003–006 livres para C e para a renumeração.
++
++## Contexto
++
++A saga do StockSync depende de um único broker Kafka em desenvolvimento (Compose) e no Kubernetes local. O grupo precisa subir tudo com `docker compose up` em máquinas Windows com 8 GB para o Docker, e os serviços rodam ora em container, ora na IDE do host.
++
++Duas escolhas estavam em aberto: usar ZooKeeper ou KRaft, e como anunciar o broker para clientes dentro e fora da rede do Docker.
++
++## Decisão
++
++1. **KRaft, nó único combinado** (`KAFKA_PROCESS_ROLES=broker,controller`), imagem oficial `apache/kafka:4.1.2`. Sem ZooKeeper.
++2. **Dois listeners de cliente + um de controller:**
++
++   | Listener | Bind | Anunciado como | Quem usa |
++   |---|---|---|---|
++   | `PLAINTEXT` | `:9092` | `kafka:9092` | containers (serviços, Kafka UI) |
++   | `PLAINTEXT_HOST` | `:9094` | `localhost:9094` | serviços rodando na IDE, testes manuais |
++   | `CONTROLLER` | `:29093` | — | quorum KRaft |
++
++3. `auto.create.topics.enable=false` e `num.partitions=3`: cada serviço declara os próprios tópicos e `.DLT` com 3 partições (tabela em `docs/eventos.md` §2). Um nome de tópico errado falha na hora em vez de criar um tópico fantasma com 1 partição.
++4. Fatores de replicação internos = 1 (`offsets`, `transaction state`, `share coordinator`), porque só há um broker.
++5. `CLUSTER_ID` fixo no Compose, com volume nomeado `kafka-data`, para o broker reiniciar sem reformatar o log.
++6. Porta 9094 publicada só em `127.0.0.1`.
++
++## Alternativas consideradas
++
++- **ZooKeeper + broker:** dois containers a mais, ~300 MB de RAM e um modo que o Kafka 4 removeu. Descartado.
++- **Um listener só (`localhost:9092`):** funciona na IDE e quebra nos containers, porque o cliente recebe `localhost` no metadata e tenta conectar em si mesmo. É o erro mais comum de Kafka em Docker.
++- **Redpanda:** compatível com o protocolo, mas o enunciado pede Kafka e o Kafka UI/Spring Kafka são testados contra o Apache Kafka.
++
++## Consequências
++
++- Os serviços usam `kafka:9092` no Compose/K8s e `localhost:9094` no host. Os defaults do `application.yml` de cada serviço apontam para `localhost:9094`, e o Compose sobrescreve com `KAFKA_BOOTSTRAP_SERVERS` / `SPRING_KAFKA_BOOTSTRAP_SERVERS`.
++- Sem replicação: derrubar o broker para a demo de "Kafka fora" para tudo que publica direto. É exatamente o cenário que a outbox cobre (ADR-002 de B).
++- No K8s (C), o mesmo desenho vira um StatefulSet de 1 réplica com Service headless, anunciando `kafka-0.kafka.stocksync.svc:9092`.
++- `docker compose down -v` apaga tópicos e offsets; útil para "máquina limpa", perigoso no meio do ensaio.
+diff --git a/docs/adr/ADR-008-observabilidade-e-tracing.md b/docs/adr/ADR-008-observabilidade-e-tracing.md
+new file mode 100644
+index 0000000..b08efc2
+--- /dev/null
++++ b/docs/adr/ADR-008-observabilidade-e-tracing.md
+@@ -0,0 +1,36 @@
++# ADR-008 — Observabilidade: Micrometer + Prometheus/Grafana + Zipkin, logs ECS
++
++- **Status:** aceito
++- **Data:** 2026-12-04
++- **Autor:** D (observabilidade) · revisão: B
++
++## Contexto
++
++Numa saga coreografada não existe um ponto que "sabe" o estado da venda: ele está espalhado entre três serviços e seis tópicos. Para a demo e para depurar, o grupo precisa responder em segundos:
++
++- quantas vendas estão pendentes e por quê (Inventário fora? lag?);
++- se uma mensagem foi para o DLT;
++- por onde passou uma venda específica.
++
++A restrição é de recursos: tudo roda no notebook ao lado dos três serviços, três Postgres e o Kafka.
++
++## Decisão
++
++1. **Métricas:** Micrometer com registry Prometheus em cada serviço (`/actuator/prometheus`), tag comum `application`, métricas de negócio com prefixo `stocksync.` (tabela em [`padroes/observabilidade.md`](../padroes/observabilidade.md)). Prometheus faz scrape a cada 5 s, com um job por serviço.
++2. **Dashboards como código:** Grafana provisionado por arquivo (datasources e 3 dashboards em JSON versionado). Nada é criado à mão na UI.
++3. **Tracing:** Micrometer Tracing (Brave) exportando para **Zipkin**, amostragem 100 % em dev. Observação ligada no `KafkaTemplate` e nos listeners, para o contexto W3C (`traceparent`) atravessar o Kafka nos headers.
++4. **Logs:** logging estruturado nativo do Spring Boot (`logging.structured.format.console=ecs`), com `correlationId`, `eventId` e `eventType` no MDC e `traceId`/`spanId` automáticos. Sem agregador no MVP: `docker logs` + `jq`.
++5. **Correlação:** `correlationId` é de negócio (vai no envelope e sobrevive à outbox e a reprocessamentos); `traceId` é técnico. Os dois aparecem no log, e é possível ir de um ao outro.
++
++## Alternativas consideradas
++
++- **OpenTelemetry Collector + Jaeger/Tempo:** mais completo, mas são mais dois containers e uma configuração a mais para o grupo aprender. Zipkin é um container só e o Spring Boot exporta para ele sem código. Fica como evolução.
++- **Loki + Promtail para logs:** cortado pelo plano de corte (Fase 8). O formato ECS já é compatível com Loki/Elastic se entrar depois.
++- **Dashboards criados na UI:** somem com `docker compose down -v` e não passam por revisão. Descartado.
++
++## Consequências
++
++- Cada dono instrumenta o próprio serviço; D revisa o padrão. Uma métrica nova entra no JSON do dashboard no mesmo PR.
++- **Outbox quebra o trace:** o publicador `@Scheduled` roda fora da requisição. Sem gravar o `traceparent` na linha da outbox e reabrir o contexto ao publicar, o Zipkin mostra a venda em dois traces (HTTP e Kafka), ligados pelo `correlationId`. Isso é aceitável na demo e está documentado. A correção é opcional (coluna `traceparent` na `outbox_evento`).
++- O lag do consumidor (`kafka_consumer_fetch_manager_records_lag_max`) é a métrica que explica a demo de tolerância a falhas: sobe com o Inventário fora e volta a zero quando ele sobe.
++- O custo em memória (Prometheus + Grafana + Zipkin) é de ~600 MB. Se apertar, Zipkin é o primeiro a sair do Compose, e os logs com `correlationId` continuam ligando a cadeia.
+diff --git a/docs/arquitetura.md b/docs/arquitetura.md
+index 7be9f96..9a7e06b 100644
+--- a/docs/arquitetura.md
++++ b/docs/arquitetura.md
+@@ -1,6 +1,6 @@
+ # Arquitetura — StockSync
+ 
+-> Seções de arquitetura, modelo de dados e máquinas de estado: pessoa A. Diagramas C4 completos e sequência dos demais serviços: D com B e C.
++> Seções 1–4 (contêineres, Inventário, modelo de dados e máquinas de estado): pessoa A. Seções 5–8 (contexto C4, sequências ponta a ponta, implantação e observabilidade): pessoa D, revisadas por B e C.
+ 
+ ## 1. Visão de contêineres
+ 
+@@ -163,3 +163,152 @@ Confira o resultado no mesmo `psql`. A confirmação do Kafka leva o publicador
+ SELECT status, publicado_em, tentativas, ultimo_erro
+ FROM outbox_evento WHERE event_id = :'evento'::uuid;
+ ```
++
++## 5. Contexto (C4 nível 1)
++
++```mermaid
++flowchart TB
++  operador([Operador da loja<br/>registra vendas, acompanha estoque])
++  gestor([Gestor de reposição<br/>confirma recebimento])
++  banca([Banca / equipe<br/>acompanha métricas e traces])
++
++  subgraph StockSync [Sistema StockSync]
++    direction LR
++    ui[Frontend React + nginx]
++    svc[Serviços inventario · vendas · reposicao<br/>+ Kafka + 3 Postgres]
++    obs[Prometheus · Grafana · Zipkin · Kafka UI]
++  end
++
++  operador -->|HTTPS/HTTP| ui
++  gestor -->|HTTP| ui
++  ui -->|REST /api/*| svc
++  svc -->|métricas, spans| obs
++  banca -->|dashboards, traces, tópicos| obs
++```
++
++O StockSync não integra com sistemas externos no MVP: lojas, produtos e preços são cadastrados no próprio Inventário, e o "fornecedor" da reposição é simulado pelo botão **Confirmar recebimento**.
++
++## 6. Sequências ponta a ponta
++
++### 6.1 Venda confirmada com estoque baixo e reposição
++
++```mermaid
++sequenceDiagram
++  autonumber
++  actor Op as Operador
++  participant UI as Frontend
++  participant V as vendas
++  participant K as Kafka
++  participant I as inventario
++  participant R as reposicao
++
++  Op->>UI: Registrar venda
++  UI->>V: POST /api/vendas (Idempotency-Key)
++  V->>V: grava Venda PENDENTE + outbox (1 transação)
++  V-->>UI: 202 Accepted {id, PENDENTE}
++  loop a cada 1 s
++    UI->>V: GET /api/vendas/{id}
++  end
++  V->>K: VendaRealizada (key lojaId) via outbox
++  K->>I: VendaRealizada
++  I->>I: debita todos os itens (tudo-ou-nada) + evento_processado + outbox
++  I->>K: EstoqueDebitado (key vendaId)
++  I->>K: EstoqueBaixo (key lojaId-produtoId), se quantidade ≤ mínimo e sem pendência
++  K->>V: EstoqueDebitado
++  V->>V: PENDENTE → CONFIRMADA
++  UI->>V: GET /api/vendas/{id}
++  V-->>UI: CONFIRMADA
++  K->>R: EstoqueBaixo
++  R->>R: cria PedidoReposicao SOLICITADO (único por loja+produto)
++  R->>K: ReposicaoSolicitada
++  K->>I: ReposicaoSolicitada → grava pedidoReposicaoId
++  Op->>UI: Confirmar recebimento
++  UI->>R: POST /api/reposicoes/{id}/concluir
++  R->>K: ReposicaoConcluida
++  K->>I: ReposicaoConcluida → soma quantidade, limpa pendência, reavalia
++```
++
++### 6.2 Venda rejeitada
++
++```mermaid
++sequenceDiagram
++  autonumber
++  participant UI as Frontend
++  participant V as vendas
++  participant K as Kafka
++  participant I as inventario
++  UI->>V: POST /api/vendas (quantidade > disponível)
++  V-->>UI: 202 {PENDENTE}
++  V->>K: VendaRealizada
++  K->>I: VendaRealizada
++  I->>I: avalia todos os itens; um falha → nada é debitado
++  I->>K: EstoqueInsuficiente {motivo, itensComProblema}
++  K->>V: EstoqueInsuficiente
++  V->>V: PENDENTE → REJEITADA (motivoRejeicao)
++  UI->>V: GET /api/vendas/{id}
++  V-->>UI: REJEITADA + motivo
++```
++
++### 6.3 Inventário fora do ar
++
++1. Vendas continua aceitando `POST` (202) e publicando `VendaRealizada`; as vendas ficam `PENDENTE`.
++2. O lag do grupo `inventario` cresce (dashboard **Eventos e Kafka** → "Lag por serviço e tópico"; Kafka UI → Consumers).
++3. O Inventário volta, retoma do último offset confirmado (`enable-auto-commit=false`, `ack-mode=record`) e processa em ordem por loja.
++4. As vendas mudam para `CONFIRMADA`/`REJEITADA` sem ação manual; o Painel mostra "Vendas pendentes" voltando a zero.
++
++Com o **Kafka** fora, Vendas grava a venda e o evento na outbox; o gauge `stocksync_outbox_pendentes` sobe e cai quando o broker volta.
++
++## 7. Implantação local (Compose)
++
++```mermaid
++flowchart LR
++  subgraph host [Host 127.0.0.1]
++    b[Navegador]
++  end
++  subgraph rede [rede stocksync_default]
++    fe[frontend nginx :8080]
++    inv[inventario :8081]
++    ven[vendas :8082]
++    rep[reposicao :8083]
++    k[kafka :9092]
++    ui[kafka-ui :8080]
++    pi[(postgres-inventario)]
++    pv[(postgres-vendas)]
++    pr[(postgres-reposicao)]
++    pro[prometheus :9090]
++    gra[grafana :3000]
++    zip[zipkin :9411]
++  end
++  b -->|:3000| fe
++  b -->|:8090| ui
++  b -->|:3001| gra
++  b -->|:9411| zip
++  fe --> inv & ven & rep
++  inv --- pi
++  ven --- pv
++  rep --- pr
++  inv & ven & rep <--> k
++  pro -->|scrape /actuator/prometheus| inv & ven & rep
++  inv & ven & rep -->|spans| zip
++  gra --> pro
++  gra --> zip
++```
++
++| Profile | Containers | Quando usar |
++|---|---|---|
++| (padrão) | kafka, kafka-ui, 3 Postgres, zipkin, prometheus, grafana | serviços rodando na IDE |
++| `app` | + inventario, vendas, reposicao, frontend | demo completa, máquina limpa |
++
++Todas as portas são publicadas só em `127.0.0.1`. O nginx do frontend resolve os serviços por DNS a cada 10 s, então sobe mesmo com um backend fora e volta a encaminhar quando ele reinicia.
++
++## 8. Observabilidade
++
++Resumo do [ADR-008](adr/ADR-008-observabilidade-e-tracing.md) e do [padrão](padroes/observabilidade.md):
++
++| Pergunta | Onde responder |
++|---|---|
++| Quantas vendas estão pendentes, confirmadas, rejeitadas? | Painel do frontend; Grafana **Negócio** |
++| Alguma mensagem foi para o DLT? | Grafana **Eventos e Kafka** → "Mensagens no DLT"; Kafka UI → tópico `.DLT` |
++| O consumidor está atrasado? | Grafana **Eventos e Kafka** → lag; Kafka UI → Consumers |
++| Por onde passou esta venda? | Zipkin (trace do `POST /api/vendas`); logs filtrados por `correlationId` |
++| O serviço está de pé? | Prometheus → Targets; Grafana **JVM e HTTP** → "Alvos UP"; `/actuator/health` |
+diff --git a/docs/padroes/observabilidade.md b/docs/padroes/observabilidade.md
+new file mode 100644
+index 0000000..520c32a
+--- /dev/null
++++ b/docs/padroes/observabilidade.md
+@@ -0,0 +1,88 @@
++# Padrão de observabilidade (dono: D)
++
++> Cada dono instrumenta o próprio serviço; D define o padrão, provisiona Prometheus/Grafana/Zipkin e revisa. Complementa o [padrão de resiliência Kafka](resiliencia-kafka.md) de B.
++
++## 1. O que todo serviço expõe
++
++| Item | Como | Verificação |
++|---|---|---|
++| Health com probes | `management.endpoint.health.probes.enabled=true` | `GET /actuator/health/liveness` e `/readiness` → `UP` |
++| Métricas Prometheus | `micrometer-registry-prometheus` + `management.endpoints.web.exposure.include=health,info,prometheus,metrics` | `GET /actuator/prometheus` |
++| Tag `application` | `management.metrics.tags.application=${spring.application.name}` | toda série tem `application="<servico>"` |
++| Histograma HTTP | `management.metrics.distribution.percentiles-histogram.http.server.requests=true` | existe `http_server_requests_seconds_bucket` |
++| Tracing | `spring-boot-starter-zipkin`, amostragem `1.0` em dev | trace aparece em http://localhost:9411 |
++| Tracing no Kafka | `spring.kafka.template.observation-enabled=true` e `spring.kafka.listener.observation-enabled=true` | o span do consumidor é filho do span do produtor |
++| Logs JSON | `logging.structured.format.console=ecs` (via variável; vazio no perfil local) | `docker logs stocksync-<servico>` mostra uma linha JSON por evento |
++
++No Compose, o endpoint do Zipkin é passado como `MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT=http://zipkin:9411/api/v2/spans` para os três serviços. Isso vale mesmo para quem lê `ZIPKIN_ENDPOINT` no `application.yml`.
++
++## 2. MDC e logs
++
++Chaves fixas do MDC (iguais nos três serviços, para o mesmo filtro funcionar no `docker logs | jq` e num futuro Loki):
++
++| Chave | Quando preencher | Origem |
++|---|---|---|
++| `correlationId` | requisição HTTP e todo listener | header `X-Correlation-Id` (ou novo UUID) / campo do envelope |
++| `eventId` | listener e publicador da outbox | envelope |
++| `eventType` | listener | envelope |
++| `traceId` / `spanId` | automático | Micrometer Tracing |
++
++Regras:
++
++1. **Sempre limpar o MDC** em `finally` (o listener reutiliza a thread).
++2. O `correlationId` recebido é **copiado** para o envelope de todo evento publicado em consequência dele (ver `docs/eventos.md` §1).
++3. **Recomendado:** as mensagens que a demo procura têm texto fixo e em português (ajustar nos serviços que ainda usam outro texto):
++   - duplicata: `Evento duplicado, ignorando` (`INFO`);
++   - DLT: `Enviando para DLT` com `topico` e a exceção (`ERROR`);
++   - transição de status: `Venda <id> PENDENTE -> CONFIRMADA` (`INFO`).
++4. Nada de payload inteiro em `INFO` (pode crescer e vazar dados); use `DEBUG`.
++
++Filtrar uma venda nos logs:
++
++```bash
++docker logs stocksync-inventario 2>&1 | grep '"correlationId":"<uuid>"'
++docker compose -f infra/docker-compose.yml logs --no-log-prefix vendas inventario | jq -c 'select(.correlationId=="<uuid>") | {servico: .["service.name"], msg: .message}'
++```
++
++## 3. Métricas customizadas
++
++Nome com prefixo `stocksync.` e pontos (o Micrometer converte para `_` e acrescenta `_total`, `_seconds` etc.). Tags com cardinalidade baixa: nunca `vendaId`, `eventId` ou `correlationId`.
++
++| Métrica | Tipo | Tags | Serviço | Painel |
++|---|---|---|---|---|
++| `stocksync.vendas.registradas` | counter | — | vendas | Negócio |
++| `stocksync.vendas.finalizadas` | counter | `status` | vendas | Negócio |
++| `stocksync.vendas.valor` | summary (BRL) | — | vendas | Negócio |
++| `stocksync.estoque.baixo` | counter | `lojaId` | inventario | Negócio |
++| `stocksync.estoque.itens_abaixo_minimo` | gauge | — | inventario | Negócio |
++| `stocksync.eventos.processados` | counter | `tipo`, `resultado` (`ok`/`duplicado`/`erro`) | todos | Eventos |
++| `stocksync.eventos.dlt` | counter | `topico` | todos | Eventos |
++| `stocksync.eventos.processamento` | timer | `tipo` | todos | Eventos |
++| `stocksync.outbox.pendentes` | gauge | — | todos com outbox | Eventos |
++| `stocksync.reposicao.pedidos` *(proposta para C)* | counter | `status` | reposicao | Negócio |
++| `stocksync.reposicao.abertos` *(proposta para C)* | gauge | — | reposicao | Negócio |
++
++Métricas do Kafka client (já vêm do Spring Kafka): `kafka_consumer_fetch_manager_records_lag_max`, `kafka_consumer_fetch_manager_records_consumed_total`, `kafka_producer_record_send_total`.
++
++## 4. Dashboards provisionados
++
++Arquivos em `infra/grafana/dashboards/`, carregados por `infra/grafana/provisioning/dashboards/stocksync.yml` na pasta **StockSync**:
++
++| Dashboard | Arquivo | Para quê |
++|---|---|---|
++| StockSync — Negócio (home) | `negocio.json` | vendas por status, valor, vendas aguardando o Inventário, estoque baixo, reposições |
++| StockSync — Eventos e Kafka | `eventos.json` | processados por tipo/resultado, DLT, outbox, duplicatas, lag, throughput |
++| StockSync — JVM e HTTP | `jvm-http.json` | alvos UP, req/s, p95 por endpoint, 5xx, Hikari, heap, CPU, GC |
++| StockSync — Inventário | `inventario.json` | visão detalhada do Inventário (pessoa A) |
++
++Datasources: `Prometheus` (uid `prometheus`) e `Zipkin` (uid `zipkin`), em `infra/grafana/provisioning/datasources/prometheus.yml`. Para editar um dashboard, ajuste no Grafana, exporte o JSON (**Share → Export → Save to file**, sem "externally") e substitua o arquivo mantendo o `uid`.
++
++## 5. Aceite (M5)
++
++- [ ] http://localhost:9090/targets mostra `inventario`, `vendas` e `reposicao` **UP**.
++- [ ] Os 3 dashboards abrem sem painel "No data" depois de uma venda confirmada, uma rejeitada e um pedido de reposição.
++- [ ] No Zipkin, buscar por `serviceName=vendas` e abrir o trace de um `POST /api/vendas`: aparecem spans de `vendas` → `inventario` (consumo de `venda-realizada`) → `vendas` (consumo de `estoque-debitado`) e, se houve estoque baixo, `reposicao`.
++- [ ] `docker logs stocksync-inventario` mostra JSON com `correlationId`, `eventId`, `traceId`.
++- [ ] Publicar JSON inválido em `vendas.venda-realizada` faz o painel "Mensagens enviadas ao DLT" subir.
++
++> **Por que o trace pode "quebrar" entre serviços:** a outbox publica numa thread do `@Scheduled`, fora da requisição original. Para manter um único trace, o publicador precisa reabrir o contexto a partir do `traceparent` gravado com o evento, ou o trace aparece em dois pedaços ligados pelo mesmo `correlationId`. Ver [ADR-008](../adr/ADR-008-observabilidade-e-tracing.md).
+diff --git a/docs/revisao-d.md b/docs/revisao-d.md
+new file mode 100644
+index 0000000..3557d72
+--- /dev/null
++++ b/docs/revisao-d.md
+@@ -0,0 +1,111 @@
++# Revisão cruzada de D: infraestrutura, observabilidade, frontend e docs
++
++> Data: 2026-12-04 · base: `main` em `bffe005` (após o merge de Vendas + CI).
++> Pela matriz de revisão (seção 5 da divisão de trabalho), D revisa o que é transversal. Cada item tem o dono que corrige. O que D já resolveu do lado de infra está marcado como **contornado no Compose**: funciona, mas o ideal é corrigir na origem.
++
++## Resumo
++
++| # | Área | Severidade | Dono | Situação |
++|---|---|---|---|---|
++| 1 | `vendas` escuta só em `127.0.0.1` | **bloqueia container** | B | contornado no Compose |
++| 2 | `vendas` com propriedade do Zipkin possivelmente antiga | média | B | contornado no Compose |
++| 3 | Defaults do banco de `vendas` diferentes do Compose | média | B | aberto |
++| 4 | `reposicao` sem Dockerfile | **bloqueia Compose** | C | Dockerfile de apoio criado por D |
++| 5 | `reposicao` com configuração fixa e sem observabilidade | alta | C | contornado no Compose (parcial) |
++| 6 | `reposicao` devolve a entidade JPA na API | baixa | C | aberto |
++| 7 | Tela Vendas fora do design system | média | B | aberto |
++| 8 | Tela Reposições ainda não existe | alta (M3) | C | aberto |
++| 9 | ADR-001/002 numerados duas vezes | baixa | A + B | aberto |
++| 10 | Dois workflows de CI para o Inventário | baixa | B | aberto |
++| 11 | Kafka UI com imagem arquivada | baixa | D | aberto |
++| 12 | Manifests K8s inexistentes | alta (M5) | C, com apoio de D | aberto |
++| 13 | Contrato de eventos | — | A/B/C | **aprovado por D** |
++| 14 | Dashboard `inventario.json` | — | A | **aprovado por D** |
++
++## Detalhes
++
++### 1. `vendas`: `server.address: 127.0.0.1`
++
++`vendas/src/main/resources/application.yml` fixa `server.address: 127.0.0.1`. Dentro do container, o serviço não aceita conexão do Prometheus nem do nginx (só do próprio container), então o scrape fica DOWN e o frontend recebe 502.
++
++- **Contorno:** o Compose passa `SERVER_ADDRESS=0.0.0.0`.
++- **Correção sugerida (B):** `address: ${SERVER_ADDRESS:127.0.0.1}` ou mover a restrição para o perfil `local`. Sem isso, o Deployment do K8s também precisa da variável.
++
++### 2. `vendas`: endpoint do Zipkin
++
++`vendas` usa `management.zipkin.tracing.endpoint`; o Inventário (Spring Boot 4) usa `management.tracing.export.zipkin.endpoint`. Se o nome antigo não for mais lido, o padrão `http://localhost:9411` é usado e os spans de Vendas não chegam ao Zipkin dentro do container.
++
++- **Contorno:** o Compose passa `MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT` para os três serviços.
++- **Verificar (B):** `GET /actuator/configprops` e procurar `zipkin`; alinhar o `application.yml` com o do Inventário.
++
++### 3. `vendas`: defaults do datasource
++
++O default é `jdbc:postgresql://localhost:5434/vendas_db` com usuário `vendas`/`vendas`, mas o `postgres-vendas` do Compose cria o banco `vendas` com `stocksync`/`stocksync` (`infra/.env.example`). Quem roda `./gradlew bootRun` sem variáveis recebe erro de autenticação.
++
++- **Escolher um dos dois (B + D):** (a) mudar os defaults de `vendas` para `vendas`/`stocksync`, igual ao Inventário; ou (b) dar a cada Postgres usuário e senha próprios no `.env.example` (`POSTGRES_VENDAS_USER` etc.), como pede o checklist em `revisao-compose.md`. D recomenda (b) na Semana 6, porque reforça o Database per Service. Enquanto isso, o Compose (profile `app`) já injeta as credenciais corretas.
++
++### 4. `reposicao`: sem Dockerfile
++
++Sem imagem, a Reposição não entra no profile `app`, o Prometheus fica com um alvo DOWN e a demo pela interface para no pedido de reposição.
++
++- **Feito por D (apoio, Semana 1 do backlog):** `reposicao/Dockerfile` e `reposicao/.dockerignore`, no mesmo padrão do Inventário (multi-stage, JRE alpine, usuário sem root, healthcheck). **C revisa e assume.**
++
++### 5. `reposicao`: configuração fixa e observabilidade ausente
++
++`application.properties` não usa variáveis, não define porta (sobe em 8080), não expõe `/actuator/prometheus`, não tem a tag `application`, não liga a observação do Kafka, não usa log estruturado e mantém `spring.jpa.show-sql=true`. Também não há MDC nem métricas `stocksync.*`.
++
++- **Contorno no Compose:** `SERVER_PORT=8083`, `SPRING_DATASOURCE_*`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE`, `MANAGEMENT_METRICS_TAGS_APPLICATION`, `SPRING_KAFKA_*_OBSERVATION_ENABLED`, `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` e `SPRING_JPA_SHOW_SQL=false`.
++- **Correção (C, Semana 5):** levar essas chaves para o `application.properties` com `${VAR:default}` (o K8s vai precisar delas), seguir [`padroes/observabilidade.md`](padroes/observabilidade.md) §2–3 e publicar `stocksync.eventos.processados`, `stocksync.eventos.dlt`, `stocksync.outbox.pendentes` e as propostas `stocksync.reposicao.pedidos`/`abertos`. Hoje o dashboard **Negócio** conta reposições concluídas pelas chamadas HTTP de `/concluir`, como paliativo.
++
++### 6. `reposicao`: entidade JPA na resposta
++
++`PedidoReposicaoController` devolve `PedidoReposicao` direto, sem paginação e com o campo `versao` exposto. Funciona para o Painel (que lê `status`), mas qualquer mudança na entidade muda a API. **Sugestão (C):** DTO `PedidoReposicaoResponse` e `PaginaResponse` como no Inventário, antes do congelamento das APIs (fim da Semana 4). O módulo `frontend/src/api/reposicaoApi.js` já isola a tela dessa mudança.
++
++### 7. Tela Vendas fora do design system
++
++`frontend/src/pages/VendasPage.jsx` usa estilos inline e cores literais (`#FEF3C7`, `#10B981`...), selos em caixa alta e `fetch` próprio sem o tempo-limite e as mensagens de `api/http.js`. O `DESIGN.md` pede as variáveis de `styles.css` e "PENDENTE âmbar, CONFIRMADA verde, REJEITADA vermelho" com texto.
++
++- **D já disponibilizou:** `components/StatusVenda.jsx` (selo padronizado), `components/Atualizacao.jsx` (indicador de polling + "Pausar atualização"), `api/formato.js` (moeda/data) e `api/paginas.js` (aceita `Page` direto ou via DTO).
++- **B ajusta:** trocar `StatusBadge` por `StatusVenda`, remover os `style={{…}}` em favor de `.cabecalho`, `.filtros`, `table`, e oferecer "Pausar atualização". A rota `/vendas` já aponta para a tela de B.
++
++### 8. Tela Reposições
++
++Continua como `EmConstrucao` em `/reposicoes`. É parte do aceite de M3 (C, Semana 3). Use `api/reposicaoApi.js` (`listar`, `buscar`, `concluir`) e `useEnvio` para o botão **Confirmar recebimento**. O Painel já linka para ela.
++
++### 9. Numeração de ADRs
++
++Existem `ADR-001-database-per-service` (A) e `ADR-001-contratos-json-sem-type-headers` (B), além de dois ADR-002. **Proposta:** A fica com 001/002; B renumera para 003/004; C usa 005/006; D já usa 007/008. Atualizar links em `docs/arquitetura.md` e nos READMEs.
++
++### 10. CI do Inventário duplicado
++
++`.github/workflows/inventario-ci.yml` (antigo) e `.github/workflows/ci-inventario.yml` (template de B) disparam para os mesmos caminhos. **B** remove o antigo depois de confirmar que o novo cobre Sonar e cobertura.
++
++### 11. Kafka UI
++
++`provectuslabs/kafka-ui:v0.7.2` funciona, mas o projeto foi arquivado; o checklist de B cita o fork mantido `kafbat/kafka-ui`. **D** troca depois de validar a tag numa máquina limpa (mesmas variáveis `KAFKA_CLUSTERS_0_*`).
++
++### 12. Kubernetes
++
++Ainda não há `infra/k8s/`. Para M5, D entrega a C: Deployment/Service do frontend (a imagem já lê `INVENTARIO_URL`, `VENDAS_URL` e `REPOSICAO_URL` e descobre o DNS do cluster sozinha), ConfigMaps do Prometheus (`prometheus.yml` trocando os alvos por `<svc>.stocksync.svc:porta`) e do Grafana (os mesmos arquivos de `infra/grafana/`).
++
++### 13. Contrato de eventos — aprovado
++
++Conferi `docs/eventos.md` §3 contra os `record`s:
++
++- `VendaRealizadaPayload`, `EstoqueDebitadoPayload` e `EstoqueInsuficientePayload` de Vendas: campos e tipos iguais (incluindo `quantidadeSolicitada` como `Long`);
++- `EstoqueBaixoPayload`, `ReposicaoSolicitadaEvent` e `ReposicaoConcluidaEvent` da Reposição: campos iguais; instantes como `Instant`.
++
++Sem divergência. D aprova o v1 congelado.
++
++### 14. Dashboard do Inventário — aprovado
++
++`infra/grafana/dashboards/inventario.json` usa o datasource `prometheus`, filtra por `application="inventario"` e cobre estoque baixo, outbox, DLT, latência p95 e lag. Mantido junto dos três dashboards gerais de D.
++
++## Checklist de `docs/revisao-compose.md` (B) — estado após o PR de D
++
++- [x] Kafka KRaft, dois listeners, `auto.create.topics.enable=false`, healthcheck + `depends_on: service_healthy`.
++- [ ] Kafka UI `kafbat` (item 11).
++- [x] Três Postgres separados, volume nomeado e `pg_isready`.
++- [ ] Usuário/senha próprios por banco (item 3).
++- [x] `vendas` no profile `app` com `build`, `depends_on`, datasource, Kafka, Zipkin, porta 8082, healthcheck e limite de memória.
++- [x] Prometheus com os três alvos (um job por serviço), Grafana provisionado e Zipkin em 9411.
+diff --git a/docs/roteiro-demo.md b/docs/roteiro-demo.md
+new file mode 100644
+index 0000000..33f1682
+--- /dev/null
++++ b/docs/roteiro-demo.md
+@@ -0,0 +1,112 @@
++# Roteiro da demo e dos ensaios (organização: D)
++
++> Sequência da seção 11 da divisão de trabalho. Tempo alvo: **20 min de demo + 10 min de perguntas**. Cada bloco diz quem fala, o que abrir e o que precisa aparecer na tela. Os cenários de falha detalhados são de C ([`cenarios-resiliencia-vendas.md`](cenarios-resiliencia-vendas.md) e o roteiro de C).
++
++## 0. Preparação (30 min antes)
++
++```bash
++cd infra
++cp -n .env.example .env
++docker compose --profile app up -d --build
++docker compose ps            # todos "healthy" (Kafka, 3 Postgres, 3 serviços, frontend)
++```
++
++Abas abertas, nesta ordem:
++
++| Aba | URL |
++|---|---|
++| Frontend (Painel) | http://localhost:3000 |
++| Kafka UI | http://localhost:8090 |
++| Grafana — Negócio | http://localhost:3001/d/stocksync-negocio |
++| Grafana — Eventos e Kafka | http://localhost:3001/d/stocksync-eventos |
++| Zipkin | http://localhost:9411 |
++| Terminal na pasta `infra/` | — |
++
++Conferir antes de começar:
++
++- [ ] http://localhost:9090/targets com `inventario`, `vendas` e `reposicao` **UP**.
++- [ ] Seed do Inventário carregado (Estoque mostra lojas e itens; pelo menos um item a 1–2 unidades do mínimo).
++- [ ] Nenhuma venda pendente no Painel (se houver, esperar ou recriar com `down -v`, ver §4).
++- [ ] Projetor: zoom do navegador em 125 %.
++
++## 1. Blocos
++
++| # | Bloco | Quem | Min | Passos | Tem que aparecer |
++|---|---|---|---|---|---|
++| 1 | Arquitetura e contrato | A | 3 | `docs/arquitetura.md` §1 e §5; `docs/eventos.md` §2 | 3 serviços, 3 bancos, 6 tópicos, envelope com `eventId`/`correlationId` |
++| 2 | Caminho feliz | A | 2 | Nova venda → loja + 1 item com estoque folgado → Registrar | `Pendente` → `Confirmada` sozinho; mensagem em `vendas.venda-realizada` e `inventario.estoque-debitado` no Kafka UI |
++| 3 | Venda rejeitada | B | 2 | Nova venda com quantidade > disponível (a tela avisa) | `Rejeitada` + motivo `QUANTIDADE_INSUFICIENTE`; Estoque sem mudança |
++| 4 | Reposição automática | C | 3 | Vender até o mínimo → Estoque mostra "Reposição #N a caminho" → Reposições → Confirmar recebimento | Exatamente 1 pedido; estoque restaurado; selo volta a "OK" |
++| 5 | Tolerância a falhas | C | 3 | `docker compose stop inventario` → 2 vendas → Painel e lag → `docker compose start inventario` | Vendas pendentes, lag subindo no Grafana; depois confirmadas sem ação manual |
++| 6 | Idempotência | B | 2 | Republicar uma `VendaRealizada` já processada (§2.1) | Log "duplicado, ignorando"; estoque não muda; contador de duplicatas sobe |
++| 7 | DLT | B | 2 | Publicar JSON inválido (§2.2) | 3 tentativas (1 s, 2 s, 4 s) → mensagem em `vendas.venda-realizada.DLT`; painel de DLT sobe |
++| 8 | Observabilidade | D | 2 | Grafana Negócio e Eventos; Zipkin → trace de `POST /api/vendas`; log JSON (§2.3) | Dashboards com dados; spans de 2+ serviços; `correlationId` igual nos logs dos serviços |
++| 9 | Kubernetes | C | 3 | `kubectl get pods -n stocksync`; `kubectl scale deploy/inventario --replicas=3`; Kafka UI → Consumers | Pods `Running/Ready`; 3 membros no grupo `inventario`, 1 partição cada |
++| 10 | Qualidade e fechamento | B + D | 1 | SonarCloud, Actions verdes, histórico de commits; D fecha com frontend e docs | Quality Gate verde; README e ADRs |
++
++## 2. Comandos de apoio
++
++### 2.1 Republicar um evento (idempotência)
++
++No Kafka UI: **Topics → `vendas.venda-realizada` → Messages**, abrir a última mensagem, copiar o valor e usar **Produce Message** com a mesma key (`lojaId`) e o mesmo valor. Pelo terminal:
++
++```bash
++docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
++  --bootstrap-server localhost:9092 --topic vendas.venda-realizada \
++  --from-beginning --max-messages 1 --property print.key=true --property key.separator='|' > /tmp/evento.txt
++docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
++  --bootstrap-server localhost:9092 --topic vendas.venda-realizada \
++  --property parse.key=true --property key.separator='|' < /tmp/evento.txt
++docker compose logs --since 30s inventario | grep -i duplicad
++```
++
++### 2.2 Mensagem malformada (DLT)
++
++```bash
++echo '1|{"isto nao e":"um envelope"' | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
++  --bootstrap-server localhost:9092 --topic vendas.venda-realizada \
++  --property parse.key=true --property key.separator='|'
++```
++
++Depois: Kafka UI → `vendas.venda-realizada.DLT`; Grafana **Eventos e Kafka** → "Mensagens enviadas ao DLT por tópico".
++
++### 2.3 Seguir uma venda pelos logs
++
++```bash
++docker compose logs --no-log-prefix vendas inventario reposicao \
++  | grep '<correlationId>' | jq -c '{svc: .["service.name"], msg: .message, trace: .["trace.id"]}'
++```
++
++O `correlationId` aparece no envelope (Kafka UI) e na resposta do `POST` via header `X-Correlation-Id`.
++
++## 3. Perguntas prováveis (quem responde primeiro)
++
++As respostas de D:
++
++- **"O que o lag indica?"** Quantas mensagens já estão no tópico e o grupo ainda não confirmou. Com o Inventário parado, o lag de `vendas.venda-realizada` cresce; ao voltar, o consumidor processa a partir do offset confirmado e o lag volta a zero. Lag sempre alto com o consumidor de pé indica processamento lento → olhar o p95 de `stocksync_eventos_processamento`.
++- **"Como vocês rastreiam uma venda entre serviços?"** Duas chaves: `traceId` (técnico, Micrometer Tracing → Zipkin, viaja no header `traceparent` da mensagem) e `correlationId` (de negócio, no envelope, sobrevive à outbox e ao reprocessamento). Os dois aparecem em todo log JSON.
++- **"Por que o trace às vezes aparece em dois pedaços?"** A outbox publica numa thread `@Scheduled`, fora da requisição. Ver ADR-008; o `correlationId` liga os dois.
++- **"Por que Prometheus + Grafana e não só logs?"** Logs respondem "o que aconteceu com esta venda"; métricas respondem "quantas e com que frequência" (pendentes, DLT, lag) sem ler linha por linha.
++
++## 4. Plano B
++
++| Falha na hora | Ação |
++|---|---|
++| Docker sem memória (exit 137) | `docker compose stop kafka-ui zipkin` e seguir; Grafana continua |
++| Estado sujo de ensaio anterior | `docker compose --profile app down -v && docker compose --profile app up -d` (≈ 2 min; apaga tópicos e bancos) |
++| Frontend 502 numa rota | O serviço daquela rota caiu: `docker compose ps`, `docker compose start <svc>`; o nginx reencontra em até 10 s |
++| Projetor/rede falhou | Vídeo de backup (§5) |
++| K8s não sobe | Mostrar o bloco 9 pelo vídeo e os manifests no editor |
++
++## 5. Ensaios e vídeo de backup
++
++- **Ensaio 1 (Semana 6, terça):** cronometrado, cada um no próprio bloco; anotar o que travou.
++- **Ensaio 2 (Semana 6, sexta):** em máquina que **não** é de quem desenvolveu, partindo de `git clone` + README (vale como teste em máquina limpa).
++- **Vídeo (D):** gravar o ensaio 2 inteiro (OBS, 1080p, áudio de quem fala), cortar por bloco e deixar o link no README. Duração ≤ 20 min.
++
++Checklist por ensaio:
++
++- [ ] Todos os blocos dentro do tempo.
++- [ ] Nenhum comando digitado de memória (copiar deste arquivo).
++- [ ] Cada pessoa respondeu pelo menos uma pergunta da lista sem consultar.
++- [ ] Problemas anotados viraram issue com dono.
+diff --git a/frontend/.dockerignore b/frontend/.dockerignore
+new file mode 100644
+index 0000000..4e89a35
+--- /dev/null
++++ b/frontend/.dockerignore
+@@ -0,0 +1,7 @@
++node_modules
++dist
++.vite
++coverage
++npm-debug.log*
++Dockerfile
++.dockerignore
+diff --git a/frontend/Dockerfile b/frontend/Dockerfile
+new file mode 100644
+index 0000000..b803d88
+--- /dev/null
++++ b/frontend/Dockerfile
+@@ -0,0 +1,24 @@
++FROM node:22-alpine AS build
++WORKDIR /app
++
++COPY package.json package-lock.json ./
++RUN npm ci --no-audit --no-fund
++
++COPY index.html vite.config.js ./
++COPY src src
++RUN npm run build
++
++FROM nginxinc/nginx-unprivileged:1.27-alpine
++
++ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
++    INVENTARIO_URL=http://inventario:8081 \
++    VENDAS_URL=http://vendas:8082 \
++    REPOSICAO_URL=http://reposicao:8083
++
++COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
++COPY --from=build /app/dist /usr/share/nginx/html
++
++EXPOSE 8080
++
++HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
++    CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
+diff --git a/frontend/README.md b/frontend/README.md
+index c806ec5..eaa591f 100644
+--- a/frontend/README.md
++++ b/frontend/README.md
+@@ -1,11 +1,45 @@
+ # Frontend — StockSync
+ 
+-Vite + React + React Router. Telas da pessoa A: **Estoque** (filtro por loja, destaque abaixo do mínimo, selo de reposição, ajuste, limites e histórico, polling de 3 s) e **Cadastros** (lojas, produtos e níveis de estoque).
++Vite + React 19 + React Router 7. Em container, servido por nginx (sem root, porta 8080) com proxy para os três serviços.
+ 
+-O shell aqui é provisório: o shell final, o Painel, a Nova venda, o `Dockerfile` e o `nginx.conf` são da pessoa D; Vendas é de B e Reposições de C. Cada serviço tem um módulo em `src/api/`. O proxy do Vite encaminha `/api/vendas/...` para `http://127.0.0.1:8082/api/vendas/...` com o caminho completo. Inventário e Reposição recebem `/api/...` nas respectivas portas.
++| Rota | Tela | Dono |
++|---|---|---|
++| `/painel` (inicial) | Indicadores de vendas, estoque baixo e reposições; últimas vendas; links de observabilidade. Cada serviço é consultado em separado: se um cair, só os cartões dele mostram "Serviço indisponível" | D |
++| `/nova-venda` | Monta a venda com loja, itens e preço (lido do Inventário), mostra o disponível, envia com `Idempotency-Key` e acompanha o status a cada 1 s até `Confirmada`/`Rejeitada` | D |
++| `/vendas` | Lista com filtro e paginação | B |
++| `/estoque` | Estoque por loja, abaixo do mínimo, ajuste, limites, histórico | A |
++| `/reposicoes` | Pedidos e "Confirmar recebimento" (a fazer) | C |
++| `/cadastros` | Lojas, produtos e níveis de estoque | A |
++
++## Estrutura
++
++- `src/api/` — um módulo por serviço (`inventarioApi`, `vendasApi`, `reposicaoApi`) e utilitários comuns: `http.js` (timeout de 8 s e mensagens em português), `usePolling`, `useEnvio`, `formato.js`, `paginas.js`, `idempotencia.js`.
++- `src/components/` — `Dialogo`, `Mensagem`, `StatusVenda` (selo de status de venda) e `Atualizacao` (indicador de polling + "Pausar atualização").
++- `src/styles.css` — tokens e componentes do [`DESIGN.md`](../DESIGN.md). Use as variáveis, não cores literais.
++
++## Rodar
+ 
+ ```bash
+ npm install
+ npm run dev     # http://localhost:5173
+ npm run build
+ ```
++
++O proxy do Vite e o do nginx usam as mesmas regras:
++
++| Prefixo | Destino |
++|---|---|
++| `/api/inventario/...` | `inventario:8081/api/...` |
++| `/api/vendas...` | `vendas:8082/api/vendas...` (caminho completo) |
++| `/api/reposicao/...` | `reposicao:8083/api/...` |
++
++## Container
++
++```bash
++docker build -t stocksync/frontend:local .
++docker run --rm -p 3000:8080   -e INVENTARIO_URL=http://host.docker.internal:8081   -e VENDAS_URL=http://host.docker.internal:8082   -e REPOSICAO_URL=http://host.docker.internal:8083   stocksync/frontend:local
++```
++
++`nginx/default.conf.template` recebe as URLs por variável e descobre o DNS do ambiente (`NGINX_ENTRYPOINT_LOCAL_RESOLVERS`), então a mesma imagem serve no Compose e no Kubernetes. O nginx sobe mesmo com um backend fora: aquela rota responde 502 até o serviço voltar. Health check: `GET /healthz`.
++
++Os links de observabilidade do Painel podem ser trocados no build com `VITE_GRAFANA_URL`, `VITE_ZIPKIN_URL`, `VITE_KAFKA_UI_URL` e `VITE_PROMETHEUS_URL`.
+diff --git a/frontend/nginx/default.conf.template b/frontend/nginx/default.conf.template
+new file mode 100644
+index 0000000..cc22a0a
+--- /dev/null
++++ b/frontend/nginx/default.conf.template
+@@ -0,0 +1,57 @@
++resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
++
++server {
++    listen 8080;
++    server_name _;
++
++    root /usr/share/nginx/html;
++    index index.html;
++
++    gzip on;
++    gzip_types text/css application/javascript application/json image/svg+xml;
++
++    add_header X-Content-Type-Options nosniff always;
++    add_header Referrer-Policy same-origin always;
++
++    location = /healthz {
++        access_log off;
++        default_type text/plain;
++        return 200 'ok';
++    }
++
++    proxy_http_version 1.1;
++    proxy_set_header Host $host;
++    proxy_set_header X-Real-IP $remote_addr;
++    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++    proxy_set_header X-Forwarded-Proto $scheme;
++    proxy_connect_timeout 3s;
++    proxy_read_timeout 15s;
++
++    location /api/inventario/ {
++        set $inventario ${INVENTARIO_URL};
++        rewrite ^/api/inventario/(.*)$ /api/$1 break;
++        proxy_pass $inventario;
++    }
++
++    location /api/vendas {
++        set $vendas ${VENDAS_URL};
++        proxy_pass $vendas;
++    }
++
++    location /api/reposicao/ {
++        set $reposicao ${REPOSICAO_URL};
++        rewrite ^/api/reposicao/(.*)$ /api/$1 break;
++        proxy_pass $reposicao;
++    }
++
++    location /assets/ {
++        expires 1y;
++        add_header Cache-Control "public, immutable";
++        try_files $uri =404;
++    }
++
++    location / {
++        add_header Cache-Control "no-cache";
++        try_files $uri $uri/ /index.html;
++    }
++}
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index 805b270..5f274e2 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -2,16 +2,30 @@ import { NavLink, Navigate, Route, Routes } from 'react-router';
+ import Estoque from './pages/Estoque';
+ import Cadastros from './pages/Cadastros';
+ import EmConstrucao from './pages/EmConstrucao';
++import NovaVenda from './pages/NovaVenda';
++import Painel from './pages/Painel';
++import VendasPage from './pages/VendasPage';
+ 
+ const ROTAS = [
+-  { caminho: '/painel', rotulo: 'Painel', elemento: <EmConstrucao titulo="Painel" dono="D" /> },
+-  { caminho: '/nova-venda', rotulo: 'Nova venda', elemento: <EmConstrucao titulo="Nova venda" dono="D" /> },
+-  { caminho: '/vendas', rotulo: 'Vendas', elemento: <EmConstrucao titulo="Vendas" dono="B" /> },
++  { caminho: '/painel', rotulo: 'Painel', elemento: <Painel /> },
++  { caminho: '/nova-venda', rotulo: 'Nova venda', elemento: <NovaVenda /> },
++  { caminho: '/vendas', rotulo: 'Vendas', elemento: <VendasPage /> },
+   { caminho: '/estoque', rotulo: 'Estoque', elemento: <Estoque /> },
+   { caminho: '/reposicoes', rotulo: 'Reposições', elemento: <EmConstrucao titulo="Reposições" dono="C" /> },
+   { caminho: '/cadastros', rotulo: 'Cadastros', elemento: <Cadastros /> },
+ ];
+ 
++function NaoEncontrada() {
++  return (
++    <section>
++      <h1>Página não encontrada</h1>
++      <p className="vazio">
++        Este endereço não existe. Volte ao <NavLink to="/painel">Painel</NavLink>.
++      </p>
++    </section>
++  );
++}
++
+ export default function App() {
+   return (
+     <div className="shell">
+@@ -30,10 +44,11 @@ export default function App() {
+       </header>
+       <main className="conteudo" id="conteudo" tabIndex={-1}>
+         <Routes>
+-          <Route path="/" element={<Navigate to="/estoque" replace />} />
++          <Route path="/" element={<Navigate to="/painel" replace />} />
+           {ROTAS.map((r) => (
+             <Route key={r.caminho} path={r.caminho} element={r.elemento} />
+           ))}
++          <Route path="*" element={<NaoEncontrada />} />
+         </Routes>
+       </main>
+     </div>
+diff --git a/frontend/src/api/formato.js b/frontend/src/api/formato.js
+new file mode 100644
+index 0000000..9881537
+--- /dev/null
++++ b/frontend/src/api/formato.js
+@@ -0,0 +1,6 @@
++const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
++const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
++
++export const formatarMoeda = (valor) => moeda.format(Number(valor ?? 0));
++export const formatarDataHora = (iso) => (iso ? dataHora.format(new Date(iso)) : '—');
++export const idCurto = (uuid) => (uuid ? String(uuid).slice(0, 8) : '—');
+diff --git a/frontend/src/api/idempotencia.js b/frontend/src/api/idempotencia.js
+new file mode 100644
+index 0000000..385aedf
+--- /dev/null
++++ b/frontend/src/api/idempotencia.js
+@@ -0,0 +1,8 @@
++export function novoUuid() {
++  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
++  const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
++  b[6] = (b[6] & 0x0f) | 0x40;
++  b[8] = (b[8] & 0x3f) | 0x80;
++  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
++  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
++}
+diff --git a/frontend/src/api/paginas.js b/frontend/src/api/paginas.js
+new file mode 100644
+index 0000000..9c31182
+--- /dev/null
++++ b/frontend/src/api/paginas.js
+@@ -0,0 +1,7 @@
++export function totalDaPagina(pagina) {
++  return pagina?.page?.totalElements ?? pagina?.totalElements ?? pagina?.content?.length ?? 0;
++}
++
++export function conteudoDaPagina(pagina) {
++  return pagina?.content ?? [];
++}
+diff --git a/frontend/src/api/reposicaoApi.js b/frontend/src/api/reposicaoApi.js
+new file mode 100644
+index 0000000..7dfa1e0
+--- /dev/null
++++ b/frontend/src/api/reposicaoApi.js
+@@ -0,0 +1,9 @@
++import { requisicao } from './http';
++
++const BASE = '/api/reposicao';
++
++export const reposicaoApi = {
++  listar: () => requisicao(`${BASE}/reposicoes`),
++  buscar: (id) => requisicao(`${BASE}/reposicoes/${id}`),
++  concluir: (id) => requisicao(`${BASE}/reposicoes/${id}/concluir`, { method: 'POST' }),
++};
+diff --git a/frontend/src/components/Atualizacao.jsx b/frontend/src/components/Atualizacao.jsx
+new file mode 100644
+index 0000000..692042a
+--- /dev/null
++++ b/frontend/src/components/Atualizacao.jsx
+@@ -0,0 +1,10 @@
++export default function Atualizacao({ segundos, pausado, onAlternar }) {
++  return (
++    <div className="atualizacao">
++      <span role="status">{pausado ? 'Atualização pausada' : `Atualiza a cada ${segundos} s`}</span>
++      <button type="button" aria-pressed={pausado} onClick={onAlternar}>
++        {pausado ? 'Retomar atualização' : 'Pausar atualização'}
++      </button>
++    </div>
++  );
++}
+diff --git a/frontend/src/components/StatusVenda.jsx b/frontend/src/components/StatusVenda.jsx
+new file mode 100644
+index 0000000..006d86d
+--- /dev/null
++++ b/frontend/src/components/StatusVenda.jsx
+@@ -0,0 +1,10 @@
++const ROTULOS = {
++  PENDENTE: { classe: 'selo-pendente', texto: 'Pendente' },
++  CONFIRMADA: { classe: 'selo-ok', texto: 'Confirmada' },
++  REJEITADA: { classe: 'selo-baixo', texto: 'Rejeitada' },
++};
++
++export default function StatusVenda({ status }) {
++  const r = ROTULOS[status] ?? { classe: 'selo-inativo', texto: status ?? 'Desconhecido' };
++  return <span className={`selo ${r.classe}`}>{r.texto}</span>;
++}
+diff --git a/frontend/src/pages/NovaVenda.jsx b/frontend/src/pages/NovaVenda.jsx
+new file mode 100644
+index 0000000..c07454e
+--- /dev/null
++++ b/frontend/src/pages/NovaVenda.jsx
+@@ -0,0 +1,339 @@
++import { useEffect, useMemo, useRef, useState } from 'react';
++import { Link } from 'react-router';
++import { formatarDataHora, formatarMoeda, idCurto } from '../api/formato';
++import { novoUuid } from '../api/idempotencia';
++import { inventarioApi } from '../api/inventarioApi';
++import { useEnvio } from '../api/useEnvio';
++import { usePolling } from '../api/usePolling';
++import { buscarVendaPorId, criarVenda } from '../api/vendasApi';
++import Mensagem from '../components/Mensagem';
++import StatusVenda from '../components/StatusVenda';
++
++const INTERVALO_STATUS_MS = 1000;
++const AVISO_PENDENTE_MS = 15000;
++
++let proximaChave = 1;
++const itemVazio = () => ({ chave: proximaChave++, produtoId: '', quantidade: '1', precoUnitario: '' });
++
++export default function NovaVenda() {
++  const [lojas, setLojas] = useState([]);
++  const [produtos, setProdutos] = useState([]);
++  const [estoques, setEstoques] = useState([]);
++  const [erroCarga, setErroCarga] = useState(null);
++  const [lojaId, setLojaId] = useState('');
++  const [itens, setItens] = useState(() => [itemVazio()]);
++  const [venda, setVenda] = useState(null);
++  const { erro, enviando, executar } = useEnvio();
++
++  const tentativa = useRef({ assinatura: null, chave: null });
++
++  useEffect(() => {
++    Promise.all([inventarioApi.lojas({ ativo: true }), inventarioApi.produtos({ ativo: true })])
++      .then(([l, p]) => {
++        setLojas(l.conteudo);
++        setProdutos(p.conteudo);
++        setErroCarga(null);
++      })
++      .catch((e) => setErroCarga(`Não foi possível carregar lojas e produtos do Inventário: ${e.message}`));
++  }, []);
++
++  useEffect(() => {
++    if (!lojaId) {
++      setEstoques([]);
++      return;
++    }
++    let vigente = true;
++    inventarioApi
++      .estoques({ lojaId })
++      .then((p) => vigente && setEstoques(p.conteudo))
++      .catch(() => vigente && setEstoques([]));
++    return () => {
++      vigente = false;
++    };
++  }, [lojaId]);
++
++  const disponivel = (produtoId) => estoques.find((e) => String(e.produtoId) === String(produtoId))?.quantidade;
++  const produto = (produtoId) => produtos.find((p) => String(p.id) === String(produtoId));
++
++  const alterarItem = (chave, campo, valorCampo) =>
++    setItens((atual) =>
++      atual.map((i) => {
++        if (i.chave !== chave) return i;
++        const novo = { ...i, [campo]: valorCampo };
++        if (campo === 'produtoId') {
++          const p = produto(valorCampo);
++          novo.precoUnitario = p?.preco != null ? String(p.preco) : '';
++        }
++        return novo;
++      }),
++    );
++
++  const total = useMemo(
++    () => itens.reduce((s, i) => s + (Number(i.quantidade) || 0) * (Number(i.precoUnitario) || 0), 0),
++    [itens],
++  );
++
++  const itensValidos = itens.filter((i) => i.produtoId && Number(i.quantidade) > 0 && i.precoUnitario !== '');
++  const produtosRepetidos = new Set(itens.map((i) => i.produtoId).filter(Boolean)).size !== itens.filter((i) => i.produtoId).length;
++  const podeEnviar = lojaId && itensValidos.length === itens.length && !produtosRepetidos && !enviando;
++
++  const enviar = async (ev) => {
++    ev.preventDefault();
++    const payload = {
++      lojaId: Number(lojaId),
++      itens: itens.map((i) => ({
++        produtoId: Number(i.produtoId),
++        quantidade: Number(i.quantidade),
++        precoUnitario: Number(i.precoUnitario),
++      })),
++    };
++    const assinatura = JSON.stringify(payload);
++    if (tentativa.current.assinatura !== assinatura) {
++      tentativa.current = { assinatura, chave: novoUuid() };
++    }
++    await executar(async () => {
++      const criada = await criarVenda(payload, tentativa.current.chave);
++      setVenda({ ...criada, enviadaEm: Date.now() });
++    });
++  };
++
++  const novaVenda = () => {
++    setVenda(null);
++    setItens([itemVazio()]);
++    tentativa.current = { assinatura: null, chave: null };
++  };
++
++  if (venda) return <Acompanhamento vendaInicial={venda} nomeLoja={lojas.find((l) => l.id === venda.lojaId)?.nome} produto={produto} onNova={novaVenda} />;
++
++  return (
++    <section>
++      <div className="cabecalho">
++        <h1>Nova venda</h1>
++      </div>
++      <p className="ajuda">
++        A venda é aceita na hora como <strong>pendente</strong>. O Inventário debita todos os itens de uma vez ou
++        nenhum; o status muda sozinho nesta tela.
++      </p>
++
++      <Mensagem erro={erroCarga} />
++
++      <form className="cartao form-venda" onSubmit={enviar}>
++        <label>
++          Loja
++          <select value={lojaId} onChange={(e) => setLojaId(e.target.value)} required>
++            <option value="">Selecione a loja</option>
++            {lojas.map((l) => (
++              <option key={l.id} value={l.id}>
++                {l.nome}
++              </option>
++            ))}
++          </select>
++        </label>
++
++        <table className="compacta itens-venda">
++          <thead>
++            <tr>
++              <th>Produto</th>
++              <th className="num">Disponível</th>
++              <th className="num">Quantidade</th>
++              <th className="num">Preço unitário (R$)</th>
++              <th className="num">Subtotal</th>
++              <th aria-label="Ações" />
++            </tr>
++          </thead>
++          <tbody>
++            {itens.map((i, n) => {
++              const disp = lojaId && i.produtoId ? disponivel(i.produtoId) : undefined;
++              const excede = disp !== undefined && Number(i.quantidade) > disp;
++              return (
++                <tr key={i.chave} className={excede ? 'linha-baixa' : undefined}>
++                  <td>
++                    <select
++                      aria-label={`Produto do item ${n + 1}`}
++                      value={i.produtoId}
++                      onChange={(e) => alterarItem(i.chave, 'produtoId', e.target.value)}
++                      required
++                    >
++                      <option value="">Selecione</option>
++                      {produtos.map((p) => (
++                        <option key={p.id} value={p.id}>
++                          {p.sku} — {p.nome}
++                        </option>
++                      ))}
++                    </select>
++                  </td>
++                  <td className="num">
++                    {!lojaId || !i.produtoId ? '—' : disp === undefined ? <span className="motivo">sem estoque</span> : disp}
++                  </td>
++                  <td className="num">
++                    <input
++                      aria-label={`Quantidade do item ${n + 1}`}
++                      type="number"
++                      min="1"
++                      step="1"
++                      inputMode="numeric"
++                      value={i.quantidade}
++                      onChange={(e) => alterarItem(i.chave, 'quantidade', e.target.value)}
++                      required
++                    />
++                  </td>
++                  <td className="num">
++                    <input
++                      aria-label={`Preço unitário do item ${n + 1}`}
++                      type="number"
++                      min="0"
++                      step="0.01"
++                      inputMode="decimal"
++                      value={i.precoUnitario}
++                      onChange={(e) => alterarItem(i.chave, 'precoUnitario', e.target.value)}
++                      required
++                    />
++                  </td>
++                  <td className="num">{formatarMoeda((Number(i.quantidade) || 0) * (Number(i.precoUnitario) || 0))}</td>
++                  <td className="acoes">
++                    <button
++                      type="button"
++                      onClick={() => setItens((atual) => atual.filter((x) => x.chave !== i.chave))}
++                      disabled={itens.length === 1}
++                      aria-label={`Remover item ${n + 1}`}
++                    >
++                      Remover
++                    </button>
++                  </td>
++                </tr>
++              );
++            })}
++          </tbody>
++          <tfoot>
++            <tr>
++              <td colSpan={4}>
++                <button type="button" onClick={() => setItens((atual) => [...atual, itemVazio()])}>
++                  Adicionar item
++                </button>
++              </td>
++              <td className="num forte">{formatarMoeda(total)}</td>
++              <td />
++            </tr>
++          </tfoot>
++        </table>
++
++        {produtosRepetidos ? (
++          <p className="msg msg-erro" role="alert">
++            O mesmo produto aparece em dois itens. Some as quantidades em um item só.
++          </p>
++        ) : null}
++        {itens.some((i) => lojaId && i.produtoId && disponivel(i.produtoId) !== undefined && Number(i.quantidade) > disponivel(i.produtoId)) ? (
++          <p className="ajuda">
++            Há item acima do disponível: a venda será registrada e o Inventário vai rejeitá-la por estoque
++            insuficiente, sem debitar nada.
++          </p>
++        ) : null}
++
++        <Mensagem erro={erro} />
++        <div className="botoes">
++          <button type="submit" className="primario" disabled={!podeEnviar}>
++            {enviando ? 'Registrando…' : 'Registrar venda'}
++          </button>
++        </div>
++      </form>
++    </section>
++  );
++}
++
++function Acompanhamento({ vendaInicial, nomeLoja, produto, onNova }) {
++  const [pendente, setPendente] = useState(vendaInicial.status === 'PENDENTE');
++  const [agora, setAgora] = useState(Date.now());
++  const { dados, erro } = usePolling(() => buscarVendaPorId(vendaInicial.id), INTERVALO_STATUS_MS, [vendaInicial.id], pendente);
++  const venda = dados ?? vendaInicial;
++  const titulo = useRef(null);
++
++  useEffect(() => {
++    titulo.current?.focus();
++  }, []);
++
++  useEffect(() => {
++    if (venda.status !== 'PENDENTE') setPendente(false);
++  }, [venda.status]);
++
++  useEffect(() => {
++    if (!pendente) return undefined;
++    const t = setInterval(() => setAgora(Date.now()), 1000);
++    return () => clearInterval(t);
++  }, [pendente]);
++
++  const esperaMs = agora - vendaInicial.enviadaEm;
++
++  return (
++    <section>
++      <div className="cabecalho">
++        <h1 ref={titulo} tabIndex={-1}>
++          Venda {idCurto(venda.id)}
++        </h1>
++        <div className="atualizacao">
++          <span role="status">{pendente ? 'Acompanhando o status a cada 1 s' : 'Status final'}</span>
++        </div>
++      </div>
++
++      <div className="cartao resultado-venda" aria-live="polite">
++        <p className="resultado-status">
++          <StatusVenda status={venda.status} />
++          {venda.status === 'PENDENTE' ? <span className="motivo"> aguardando o Inventário…</span> : null}
++          {venda.status === 'CONFIRMADA' ? <span className="motivo"> estoque debitado.</span> : null}
++          {venda.status === 'REJEITADA' ? (
++            <span className="motivo"> {venda.motivoRejeicao || 'sem motivo informado'}. Nenhum item foi debitado.</span>
++          ) : null}
++        </p>
++
++        {pendente && esperaMs > AVISO_PENDENTE_MS ? (
++          <p className="msg msg-aviso" role="status">
++            Ainda pendente após {Math.round(esperaMs / 1000)} s. A venda já está gravada e o evento está no Kafka (ou
++            na outbox); se o Inventário estiver fora do ar, ela será processada quando ele voltar.
++          </p>
++        ) : null}
++        <Mensagem erro={erro ? `Falha ao consultar o status: ${erro}` : null} />
++
++        <dl className="detalhes">
++          <dt>ID</dt>
++          <dd className="sku">{venda.id}</dd>
++          <dt>Loja</dt>
++          <dd>{nomeLoja ?? `Loja ${venda.lojaId}`}</dd>
++          <dt>Registrada em</dt>
++          <dd>{formatarDataHora(venda.criadaEm)}</dd>
++          <dt>Atualizada em</dt>
++          <dd>{formatarDataHora(venda.atualizadaEm)}</dd>
++          <dt>Total</dt>
++          <dd className="forte">{formatarMoeda(venda.valorTotal)}</dd>
++        </dl>
++
++        <table className="compacta">
++          <thead>
++            <tr>
++              <th>Produto</th>
++              <th className="num">Quantidade</th>
++              <th className="num">Preço unitário</th>
++            </tr>
++          </thead>
++          <tbody>
++            {(venda.itens ?? []).map((i) => {
++              const p = produto(i.produtoId);
++              return (
++                <tr key={i.id ?? i.produtoId}>
++                  <td>{p ? <><span className="sku">{p.sku}</span> {p.nome}</> : `Produto ${i.produtoId}`}</td>
++                  <td className="num">{i.quantidade}</td>
++                  <td className="num">{formatarMoeda(i.precoUnitario)}</td>
++                </tr>
++              );
++            })}
++          </tbody>
++        </table>
++
++        <div className="botoes">
++          <Link to="/vendas">Ver todas as vendas</Link>
++          <button type="button" className="primario" onClick={onNova}>
++            Nova venda
++          </button>
++        </div>
++      </div>
++    </section>
++  );
++}
+diff --git a/frontend/src/pages/Painel.jsx b/frontend/src/pages/Painel.jsx
+new file mode 100644
+index 0000000..bd5a40c
+--- /dev/null
++++ b/frontend/src/pages/Painel.jsx
+@@ -0,0 +1,226 @@
++import { useState } from 'react';
++import { Link } from 'react-router';
++import { formatarDataHora, formatarMoeda, idCurto } from '../api/formato';
++import { inventarioApi } from '../api/inventarioApi';
++import { conteudoDaPagina, totalDaPagina } from '../api/paginas';
++import { reposicaoApi } from '../api/reposicaoApi';
++import { usePolling } from '../api/usePolling';
++import { listarVendas } from '../api/vendasApi';
++import Atualizacao from '../components/Atualizacao';
++import StatusVenda from '../components/StatusVenda';
++
++const INTERVALO_S = 5;
++
++const FERRAMENTAS = [
++  { rotulo: 'Grafana', url: import.meta.env.VITE_GRAFANA_URL ?? 'http://localhost:3001' },
++  { rotulo: 'Zipkin', url: import.meta.env.VITE_ZIPKIN_URL ?? 'http://localhost:9411' },
++  { rotulo: 'Kafka UI', url: import.meta.env.VITE_KAFKA_UI_URL ?? 'http://localhost:8090' },
++  { rotulo: 'Prometheus', url: import.meta.env.VITE_PROMETHEUS_URL ?? 'http://localhost:9090' },
++];
++
++const contarVendas = (status) => listarVendas({ status, page: 0, size: 1 }).then(totalDaPagina);
++
++async function carregarPainel() {
++  const [pendentes, confirmadas, rejeitadas, ultimas, abaixo, lojas, reposicoes] = await Promise.allSettled([
++    contarVendas('PENDENTE'),
++    contarVendas('CONFIRMADA'),
++    contarVendas('REJEITADA'),
++    listarVendas({ page: 0, size: 8 }).then(conteudoDaPagina),
++    inventarioApi.estoques({ abaixoDoMinimo: true }),
++    inventarioApi.lojas(),
++    reposicaoApi.listar(),
++  ]);
++  return { pendentes, confirmadas, rejeitadas, ultimas, abaixo, lojas, reposicoes };
++}
++
++const valor = (r) => (r?.status === 'fulfilled' ? r.value : null);
++const falhou = (r) => r?.status === 'rejected';
++
++function Indicador({ titulo, resultado, extrair = (v) => v, destino, rotuloDestino, alerta }) {
++  const v = valor(resultado);
++  const numero = v === null ? null : extrair(v);
++  return (
++    <div className={`cartao indicador${alerta && numero > 0 ? ' indicador-alerta' : ''}`}>
++      <h2>{titulo}</h2>
++      {falhou(resultado) ? (
++        <p className="indicador-indisponivel">Serviço indisponível</p>
++      ) : (
++        <p className="indicador-numero">{numero ?? '…'}</p>
++      )}
++      {destino ? <Link to={destino}>{rotuloDestino}</Link> : null}
++    </div>
++  );
++}
++
++export default function Painel() {
++  const [pausado, setPausado] = useState(false);
++  const { dados, erro, carregando } = usePolling(carregarPainel, INTERVALO_S * 1000, [], !pausado);
++
++  const lojas = valor(dados?.lojas)?.conteudo ?? [];
++  const nomeLoja = (id) => lojas.find((l) => l.id === id)?.nome ?? `Loja ${id}`;
++  const ultimas = valor(dados?.ultimas) ?? [];
++  const abaixo = valor(dados?.abaixo)?.conteudo ?? [];
++  const reposicoesAbertas = (valor(dados?.reposicoes) ?? []).filter((r) => r.status === 'SOLICITADO');
++  const servicosFora = [
++    falhou(dados?.pendentes) && 'Vendas',
++    falhou(dados?.abaixo) && 'Inventário',
++    falhou(dados?.reposicoes) && 'Reposição',
++  ].filter(Boolean);
++
++  return (
++    <section>
++      <div className="cabecalho">
++        <h1>Painel</h1>
++        <Atualizacao segundos={INTERVALO_S} pausado={pausado} onAlternar={() => setPausado(!pausado)} />
++      </div>
++
++      {erro ? (
++        <p className="msg msg-erro" role="alert">
++          {erro}
++        </p>
++      ) : null}
++      {servicosFora.length > 0 ? (
++        <p className="msg msg-erro" role="alert">
++          Sem resposta de: {servicosFora.join(', ')}. Os outros números continuam atualizando; vendas novas ficam
++          pendentes até o serviço voltar.
++        </p>
++      ) : null}
++      {carregando && !dados ? (
++        <p className="vazio" role="status">
++          Carregando painel…
++        </p>
++      ) : null}
++
++      <div className="grade grade-indicadores">
++        <Indicador titulo="Vendas pendentes" resultado={dados?.pendentes} destino="/vendas" rotuloDestino="Ver vendas" />
++        <Indicador titulo="Vendas confirmadas" resultado={dados?.confirmadas} />
++        <Indicador titulo="Vendas rejeitadas" resultado={dados?.rejeitadas} />
++        <Indicador
++          titulo="Itens abaixo do mínimo"
++          resultado={dados?.abaixo}
++          extrair={(p) => p.totalItens}
++          destino="/estoque"
++          rotuloDestino="Ver estoque"
++          alerta
++        />
++        <Indicador
++          titulo="Reposições abertas"
++          resultado={dados?.reposicoes}
++          extrair={(lista) => lista.filter((r) => r.status === 'SOLICITADO').length}
++          destino="/reposicoes"
++          rotuloDestino="Ver reposições"
++        />
++      </div>
++
++      <div className="grade grade-2">
++        <div className="cartao">
++          <div className="cartao-topo">
++            <h2>Últimas vendas</h2>
++            <Link to="/nova-venda">Nova venda</Link>
++          </div>
++          {falhou(dados?.ultimas) ? (
++            <p className="vazio">Vendas indisponível no momento.</p>
++          ) : ultimas.length === 0 && dados ? (
++            <p className="vazio">
++              Nenhuma venda ainda. Registre a primeira em <Link to="/nova-venda">Nova venda</Link>.
++            </p>
++          ) : (
++            <table className="compacta">
++              <thead>
++                <tr>
++                  <th>Venda</th>
++                  <th>Loja</th>
++                  <th className="num">Valor</th>
++                  <th>Status</th>
++                </tr>
++              </thead>
++              <tbody>
++                {ultimas.map((v) => (
++                  <tr key={v.id}>
++                    <td>
++                      <span className="sku" title={v.id}>
++                        {idCurto(v.id)}
++                      </span>{' '}
++                      <span className="motivo">{formatarDataHora(v.criadaEm)}</span>
++                    </td>
++                    <td>{nomeLoja(v.lojaId)}</td>
++                    <td className="num">{formatarMoeda(v.valorTotal)}</td>
++                    <td>
++                      <StatusVenda status={v.status} />
++                      {v.motivoRejeicao ? <div className="motivo">{v.motivoRejeicao}</div> : null}
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          )}
++        </div>
++
++        <div className="cartao">
++          <div className="cartao-topo">
++            <h2>Itens abaixo do mínimo</h2>
++            <Link to="/estoque">Estoque</Link>
++          </div>
++          {falhou(dados?.abaixo) ? (
++            <p className="vazio">Inventário indisponível no momento.</p>
++          ) : abaixo.length === 0 && dados ? (
++            <p className="vazio">Nenhum item abaixo do mínimo.</p>
++          ) : (
++            <table className="compacta">
++              <thead>
++                <tr>
++                  <th>Loja</th>
++                  <th>Produto</th>
++                  <th className="num">Qtd.</th>
++                  <th className="num">Mín.</th>
++                  <th>Reposição</th>
++                </tr>
++              </thead>
++              <tbody>
++                {abaixo.slice(0, 8).map((e) => (
++                  <tr key={e.id} className="linha-baixa">
++                    <td>{nomeLoja(e.lojaId)}</td>
++                    <td>
++                      <span className="sku">{e.skuProduto}</span> {e.nomeProduto}
++                    </td>
++                    <td className="num forte">{e.quantidade}</td>
++                    <td className="num">{e.estoqueMinimo}</td>
++                    <td>
++                      {e.reposicaoPendente ? (
++                        <span className="selo selo-reposicao">
++                          {e.pedidoReposicaoId ? `#${e.pedidoReposicaoId} a caminho` : 'Solicitada'}
++                        </span>
++                      ) : (
++                        <span className="selo selo-baixo">Sem pedido</span>
++                      )}
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          )}
++          {reposicoesAbertas.length > 0 ? (
++            <p className="ajuda">
++              {reposicoesAbertas.length} pedido(s) de reposição aguardando recebimento.{' '}
++              <Link to="/reposicoes">Confirmar recebimento</Link>
++            </p>
++          ) : null}
++        </div>
++      </div>
++
++      <div className="cartao">
++        <h2>Observabilidade</h2>
++        <p className="ajuda">Dashboards, traces e tópicos usados na demo (abrem em nova aba).</p>
++        <ul className="ferramentas">
++          {FERRAMENTAS.map((f) => (
++            <li key={f.rotulo}>
++              <a href={f.url} target="_blank" rel="noreferrer">
++                {f.rotulo}
++              </a>
++            </li>
++          ))}
++        </ul>
++      </div>
++    </section>
++  );
++}
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index b106b40..2e33fd0 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -500,3 +500,130 @@ form {
+     grid-template-columns: 1fr;
+   }
+ }
++
++.selo-pendente {
++  background: var(--aviso-fundo);
++  color: var(--aviso);
++}
++
++.msg-aviso {
++  background: var(--aviso-fundo);
++  color: var(--aviso);
++}
++
++.grade-indicadores {
++  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
++}
++
++.indicador {
++  display: flex;
++  flex-direction: column;
++  gap: 0.25rem;
++}
++
++.indicador h2 {
++  margin: 0;
++  font-size: 0.85rem;
++  font-weight: 600;
++  color: var(--texto-suave);
++}
++
++.indicador-numero {
++  margin: 0;
++  font-size: 2rem;
++  font-weight: 700;
++  font-variant-numeric: tabular-nums;
++}
++
++.indicador-alerta .indicador-numero {
++  color: var(--perigo);
++}
++
++.indicador-indisponivel {
++  margin: 0.6rem 0;
++  font-weight: 600;
++  color: var(--perigo);
++}
++
++.cartao-topo {
++  display: flex;
++  justify-content: space-between;
++  align-items: baseline;
++  gap: 1rem;
++}
++
++.cartao table {
++  margin-bottom: 0.5rem;
++}
++
++.ferramentas {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.5rem 1.5rem;
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.ferramentas a {
++  display: inline-flex;
++  align-items: center;
++  min-height: var(--alvo);
++}
++
++.form-venda > label {
++  max-width: 360px;
++}
++
++.itens-venda select {
++  width: 100%;
++  min-width: 14rem;
++}
++
++.itens-venda input {
++  width: 7.5rem;
++  text-align: right;
++}
++
++.itens-venda tfoot td {
++  border-bottom: 0;
++}
++
++.resultado-venda {
++  display: flex;
++  flex-direction: column;
++  gap: 0.75rem;
++}
++
++.resultado-status {
++  margin: 0;
++  font-size: 1.05rem;
++}
++
++.resultado-status .selo {
++  font-size: 0.95rem;
++  padding: 0.2rem 0.75rem;
++}
++
++.detalhes {
++  display: grid;
++  grid-template-columns: max-content 1fr;
++  gap: 0.35rem 1rem;
++  margin: 0;
++}
++
++.detalhes dt {
++  color: var(--texto-suave);
++  font-size: 0.85rem;
++}
++
++.detalhes dd {
++  margin: 0;
++}
++
++.botoes a {
++  display: inline-flex;
++  align-items: center;
++  min-height: var(--alvo);
++  margin-right: auto;
++}
+diff --git a/infra/.env.example b/infra/.env.example
+index d2a26ce..4255c5d 100644
+--- a/infra/.env.example
++++ b/infra/.env.example
+@@ -17,3 +17,7 @@ PROMETHEUS_PORT=9090
+ GRAFANA_PORT=3001
+ GRAFANA_USER=admin
+ GRAFANA_PASSWORD=admin
++
++VENDAS_PORT=8082
++REPOSICAO_PORT=8083
++FRONTEND_PORT=3000
+diff --git a/infra/docker-compose.yml b/infra/docker-compose.yml
+index 41a71fe..2840ce8 100644
+--- a/infra/docker-compose.yml
++++ b/infra/docker-compose.yml
+@@ -111,31 +111,44 @@ services:
+     image: openzipkin/zipkin:3
+     container_name: stocksync-zipkin
+     ports:
+-      - "${ZIPKIN_PORT:-9411}:9411"
++      - "127.0.0.1:${ZIPKIN_PORT:-9411}:9411"
+     restart: unless-stopped
+ 
+   prometheus:
+     image: prom/prometheus:v3.5.0
+     container_name: stocksync-prometheus
+     ports:
+-      - "${PROMETHEUS_PORT:-9090}:9090"
++      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+     volumes:
+       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
++      - prometheus-data:/prometheus
++    healthcheck:
++      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready >/dev/null"]
++      interval: 10s
++      timeout: 5s
++      retries: 10
++      start_period: 10s
+     restart: unless-stopped
+ 
+   grafana:
+     image: grafana/grafana:12.1.0
+     container_name: stocksync-grafana
+     ports:
+-      - "${GRAFANA_PORT:-3001}:3000"
++      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+     environment:
+       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
++      GF_USERS_ALLOW_SIGN_UP: "false"
++      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/negocio.json
+     volumes:
+       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
++      - grafana-data:/var/lib/grafana
+     depends_on:
+-      - prometheus
++      prometheus:
++        condition: service_healthy
++      zipkin:
++        condition: service_started
+     restart: unless-stopped
+ 
+   inventario:
+@@ -153,14 +166,18 @@ services:
+       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+       LOG_FORMAT: ecs
+       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
++      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+       JAVA_TOOL_OPTIONS: -Xmx384m
++    mem_limit: 768m
+     ports:
+-      - "${INVENTARIO_PORT:-8081}:8081"
++      - "127.0.0.1:${INVENTARIO_PORT:-8081}:8081"
+     depends_on:
+       postgres-inventario:
+         condition: service_healthy
+       kafka:
+         condition: service_healthy
++      zipkin:
++        condition: service_started
+     healthcheck:
+       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+       interval: 15s
+@@ -169,8 +186,115 @@ services:
+       start_period: 60s
+     restart: unless-stopped
+ 
++  vendas:
++    profiles: ["app"]
++    build:
++      context: ../vendas
++      dockerfile: Dockerfile
++    image: stocksync/vendas:local
++    container_name: stocksync-vendas
++    environment:
++      SERVER_ADDRESS: 0.0.0.0
++      SERVER_PORT: 8082
++      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-vendas:5432/${POSTGRES_VENDAS_DB:-vendas}
++      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-stocksync}
++      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-stocksync}
++      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
++      LOG_STRUCTURED_FORMAT: ecs
++      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
++      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
++      JAVA_TOOL_OPTIONS: -Xmx384m
++    mem_limit: 768m
++    ports:
++      - "127.0.0.1:${VENDAS_PORT:-8082}:8082"
++    depends_on:
++      postgres-vendas:
++        condition: service_healthy
++      kafka:
++        condition: service_healthy
++      zipkin:
++        condition: service_started
++    healthcheck:
++      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
++      interval: 15s
++      timeout: 5s
++      retries: 10
++      start_period: 60s
++    restart: unless-stopped
++
++  reposicao:
++    profiles: ["app"]
++    build:
++      context: ../reposicao
++      dockerfile: Dockerfile
++    image: stocksync/reposicao:local
++    container_name: stocksync-reposicao
++    environment:
++      SERVER_PORT: 8083
++      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-reposicao:5432/${POSTGRES_REPOSICAO_DB:-reposicao}
++      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-stocksync}
++      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-stocksync}
++      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
++      SPRING_KAFKA_TEMPLATE_OBSERVATION_ENABLED: "true"
++      SPRING_KAFKA_LISTENER_OBSERVATION_ENABLED: "true"
++      SPRING_JPA_SHOW_SQL: "false"
++      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
++      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
++      MANAGEMENT_METRICS_TAGS_APPLICATION: reposicao
++      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
++      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
++      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
++      JAVA_TOOL_OPTIONS: -Xmx384m
++    mem_limit: 768m
++    ports:
++      - "127.0.0.1:${REPOSICAO_PORT:-8083}:8083"
++    depends_on:
++      postgres-reposicao:
++        condition: service_healthy
++      kafka:
++        condition: service_healthy
++      zipkin:
++        condition: service_started
++    healthcheck:
++      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/actuator/health | grep -q '\"status\":\"UP\"'"]
++      interval: 15s
++      timeout: 5s
++      retries: 10
++      start_period: 60s
++    restart: unless-stopped
++
++  frontend:
++    profiles: ["app"]
++    build:
++      context: ../frontend
++      dockerfile: Dockerfile
++    image: stocksync/frontend:local
++    container_name: stocksync-frontend
++    environment:
++      INVENTARIO_URL: http://inventario:8081
++      VENDAS_URL: http://vendas:8082
++      REPOSICAO_URL: http://reposicao:8083
++    ports:
++      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
++    depends_on:
++      inventario:
++        condition: service_started
++      vendas:
++        condition: service_started
++      reposicao:
++        condition: service_started
++    healthcheck:
++      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
++      interval: 15s
++      timeout: 5s
++      retries: 5
++      start_period: 10s
++    restart: unless-stopped
++
+ volumes:
+   kafka-data:
+   postgres-inventario-data:
+   postgres-vendas-data:
+   postgres-reposicao-data:
++  prometheus-data:
++  grafana-data:
+diff --git a/infra/grafana/dashboards/eventos.json b/infra/grafana/dashboards/eventos.json
+new file mode 100644
+index 0000000..af600b8
+--- /dev/null
++++ b/infra/grafana/dashboards/eventos.json
+@@ -0,0 +1,549 @@
++{
++  "uid": "stocksync-eventos",
++  "title": "StockSync — Eventos e Kafka",
++  "schemaVersion": 39,
++  "version": 1,
++  "editable": true,
++  "time": {
++    "from": "now-30m",
++    "to": "now"
++  },
++  "refresh": "5s",
++  "tags": [
++    "stocksync",
++    "kafka",
++    "eventos"
++  ],
++  "templating": {
++    "list": []
++  },
++  "panels": [
++    {
++      "id": 100,
++      "type": "row",
++      "title": "Saúde da mensageria",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 0,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 1,
++      "type": "stat",
++      "title": "Mensagens no DLT (total)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(stocksync_eventos_dlt_total) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 2,
++      "type": "stat",
++      "title": "Outbox pendente (todos)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 6,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(stocksync_outbox_pendentes) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 3,
++      "type": "stat",
++      "title": "Duplicatas ignoradas (30 min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(stocksync_eventos_processados_total{resultado=~\"duplicad.*\"}[30m])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "description": "Eventos recebidos de novo e descartados pela tabela evento_processado (idempotência).",
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 4,
++      "type": "stat",
++      "title": "Maior lag de consumidor",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 18,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max(kafka_consumer_fetch_manager_records_lag_max) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "description": "Mensagens que o consumidor mais atrasado ainda não leu. Sobe quando um serviço cai e volta a zero quando ele se recupera.",
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 5,
++      "type": "timeseries",
++      "title": "Eventos processados/min por serviço, tipo e resultado",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 6,
++        "w": 24,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application, tipo, resultado) (rate(stocksync_eventos_processados_total[1m])) * 60",
++          "legendFormat": "{{application}} · {{tipo}} · {{resultado}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 6,
++      "type": "timeseries",
++      "title": "Mensagens enviadas ao DLT por tópico",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 14,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application, topico) (increase(stocksync_eventos_dlt_total[5m]))",
++          "legendFormat": "{{application}} · {{topico}}"
++        }
++      ],
++      "description": "Demo do DLT: publicar um JSON inválido e ver a barra subir após as retentativas (1 s, 2 s, 4 s).",
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 7,
++      "type": "timeseries",
++      "title": "Outbox pendente por serviço",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 14,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (stocksync_outbox_pendentes)",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "description": "Com o Kafka fora, a fila cresce; ao voltar, o publicador @Scheduled esvazia.",
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 8,
++      "type": "timeseries",
++      "title": "Lag por serviço e tópico",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 22,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (application, topic) (kafka_consumer_fetch_manager_records_lag_max)",
++          "legendFormat": "{{application}} · {{topic}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 9,
++      "type": "timeseries",
++      "title": "Tempo médio de processamento por evento",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 22,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application, tipo) (rate(stocksync_eventos_processamento_seconds_sum[5m])) / sum by (application, tipo) (rate(stocksync_eventos_processamento_seconds_count[5m]))",
++          "legendFormat": "{{application}} · {{tipo}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "s",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 10,
++      "type": "timeseries",
++      "title": "Mensagens produzidas/min por serviço",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 30,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (rate(kafka_producer_record_send_total[1m])) * 60",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 11,
++      "type": "timeseries",
++      "title": "Mensagens consumidas/min por serviço",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 30,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (rate(kafka_consumer_fetch_manager_records_consumed_total[1m])) * 60",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    }
++  ]
++}
+diff --git a/infra/grafana/dashboards/jvm-http.json b/infra/grafana/dashboards/jvm-http.json
+new file mode 100644
+index 0000000..55d88bb
+--- /dev/null
++++ b/infra/grafana/dashboards/jvm-http.json
+@@ -0,0 +1,560 @@
++{
++  "uid": "stocksync-jvm-http",
++  "title": "StockSync — JVM e HTTP",
++  "schemaVersion": 39,
++  "version": 1,
++  "editable": true,
++  "time": {
++    "from": "now-30m",
++    "to": "now"
++  },
++  "refresh": "5s",
++  "tags": [
++    "stocksync",
++    "jvm",
++    "http"
++  ],
++  "templating": {
++    "list": [
++      {
++        "name": "application",
++        "label": "Serviço",
++        "type": "query",
++        "datasource": {
++          "type": "prometheus",
++          "uid": "prometheus"
++        },
++        "query": {
++          "query": "label_values(jvm_info, application)",
++          "refId": "var"
++        },
++        "definition": "label_values(jvm_info, application)",
++        "includeAll": true,
++        "multi": true,
++        "current": {
++          "selected": true,
++          "text": "All",
++          "value": "$__all"
++        },
++        "refresh": 2,
++        "sort": 1
++      }
++    ]
++  },
++  "panels": [
++    {
++      "id": 100,
++      "type": "row",
++      "title": "Disponibilidade",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 0,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 1,
++      "type": "stat",
++      "title": "Alvos UP",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(up{job=~\"inventario|vendas|reposicao\"})",
++          "legendFormat": ""
++        }
++      ],
++      "description": "Esperado: 3 (inventario, vendas, reposicao).",
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 2,
++      "type": "timeseries",
++      "title": "UP por serviço",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 6,
++        "y": 1,
++        "w": 18,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "up{job=~\"inventario|vendas|reposicao\"}",
++          "legendFormat": "{{job}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 101,
++      "type": "row",
++      "title": "HTTP",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 6,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 3,
++      "type": "timeseries",
++      "title": "Requisições/s por serviço e status",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 7,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application, status) (rate(http_server_requests_seconds_count{application=~\"$application\", uri!~\"/actuator.*\"}[1m]))",
++          "legendFormat": "{{application}} · {{status}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "reqps",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 4,
++      "type": "timeseries",
++      "title": "Latência p95 por endpoint",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 7,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "histogram_quantile(0.95, sum by (le, application, uri) (rate(http_server_requests_seconds_bucket{application=~\"$application\", uri!~\"/actuator.*\"}[5m])))",
++          "legendFormat": "{{application}} {{uri}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "s",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 5,
++      "type": "timeseries",
++      "title": "Erros 5xx/s",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 15,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application, uri) (rate(http_server_requests_seconds_count{application=~\"$application\", status=~\"5..\"}[1m]))",
++          "legendFormat": "{{application}} {{uri}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "reqps",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 6,
++      "type": "timeseries",
++      "title": "Conexões ativas no pool (Hikari)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 15,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (hikaricp_connections_active{application=~\"$application\"})",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 102,
++      "type": "row",
++      "title": "JVM",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 23,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 7,
++      "type": "timeseries",
++      "title": "Heap usado",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 24,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (jvm_memory_used_bytes{application=~\"$application\", area=\"heap\"})",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "bytes",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 8,
++      "type": "timeseries",
++      "title": "CPU do processo",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 24,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "process_cpu_usage{application=~\"$application\"}",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "percentunit",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 9,
++      "type": "timeseries",
++      "title": "Threads vivas",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 32,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "jvm_threads_live_threads{application=~\"$application\"}",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 10,
++      "type": "timeseries",
++      "title": "Tempo em GC por segundo",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 32,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (application) (rate(jvm_gc_pause_seconds_sum{application=~\"$application\"}[1m]))",
++          "legendFormat": "{{application}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "s",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    }
++  ]
++}
+diff --git a/infra/grafana/dashboards/negocio.json b/infra/grafana/dashboards/negocio.json
+new file mode 100644
+index 0000000..435af5c
+--- /dev/null
++++ b/infra/grafana/dashboards/negocio.json
+@@ -0,0 +1,561 @@
++{
++  "uid": "stocksync-negocio",
++  "title": "StockSync — Negócio",
++  "schemaVersion": 39,
++  "version": 1,
++  "editable": true,
++  "time": {
++    "from": "now-30m",
++    "to": "now"
++  },
++  "refresh": "5s",
++  "tags": [
++    "stocksync",
++    "negocio"
++  ],
++  "templating": {
++    "list": []
++  },
++  "panels": [
++    {
++      "id": 100,
++      "type": "row",
++      "title": "Vendas",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 0,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 1,
++      "type": "stat",
++      "title": "Vendas registradas (30 min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(stocksync_vendas_registradas_total[30m])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 2,
++      "type": "stat",
++      "title": "Confirmadas (30 min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 6,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(stocksync_vendas_finalizadas_total{status=\"CONFIRMADA\"}[30m])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 3,
++      "type": "stat",
++      "title": "Rejeitadas (30 min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(stocksync_vendas_finalizadas_total{status=\"REJEITADA\"}[30m])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 4,
++      "type": "stat",
++      "title": "Valor vendido (30 min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 18,
++        "y": 1,
++        "w": 6,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase({__name__=~\"stocksync_vendas_valor.*_sum\"}[30m])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "description": "Soma do DistributionSummary stocksync.vendas.valor (todas as vendas registradas, inclusive as que depois foram rejeitadas).",
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "currencyBRL",
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 5,
++      "type": "timeseries",
++      "title": "Vendas por minuto",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 6,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(rate(stocksync_vendas_registradas_total[1m])) * 60",
++          "legendFormat": "registradas"
++        },
++        {
++          "refId": "B",
++          "expr": "sum by (status) (rate(stocksync_vendas_finalizadas_total[1m])) * 60",
++          "legendFormat": "{{status}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 6,
++      "type": "timeseries",
++      "title": "Vendas aguardando o Inventário (registradas − finalizadas)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 6,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "clamp_min(sum(stocksync_vendas_registradas_total) - (sum(stocksync_vendas_finalizadas_total) or vector(0)), 0)",
++          "legendFormat": "pendentes (desde o start)"
++        }
++      ],
++      "description": "Aproximação: contadores zeram quando o serviço reinicia. Sobe quando o Inventário está fora do ar e cai quando ele volta (demo de tolerância a falhas).",
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 101,
++      "type": "row",
++      "title": "Estoque e reposição",
++      "collapsed": false,
++      "gridPos": {
++        "x": 0,
++        "y": 14,
++        "w": 24,
++        "h": 1
++      },
++      "panels": []
++    },
++    {
++      "id": 7,
++      "type": "stat",
++      "title": "Itens abaixo do mínimo",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 15,
++        "w": 8,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max(stocksync_estoque_itens_abaixo_minimo) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 8,
++      "type": "stat",
++      "title": "Alertas de estoque baixo (1 h)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 8,
++        "y": 15,
++        "w": 8,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(stocksync_estoque_baixo_total[1h])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 9,
++      "type": "stat",
++      "title": "Pedidos de reposição concluídos (1 h)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 16,
++        "y": 15,
++        "w": 8,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum(increase(http_server_requests_seconds_count{application=\"reposicao\", uri=\"/api/reposicoes/{id}/concluir\", status=\"200\"}[1h])) or vector(0)",
++          "legendFormat": ""
++        }
++      ],
++      "description": "Derivado das chamadas HTTP bem-sucedidas de conclusão, enquanto a Reposição não publica métrica de negócio própria.",
++      "options": {
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        },
++        "colorMode": "value",
++        "graphMode": "none"
++      },
++      "fieldConfig": {
++        "defaults": {
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 10,
++      "type": "timeseries",
++      "title": "Estoque baixo por loja (alertas/min)",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 0,
++        "y": 20,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (lojaId) (rate(stocksync_estoque_baixo_total[5m])) * 60",
++          "legendFormat": "loja {{lojaId}}"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 11,
++      "type": "timeseries",
++      "title": "Itens abaixo do mínimo",
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "gridPos": {
++        "x": 12,
++        "y": 20,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max(stocksync_estoque_itens_abaixo_minimo)",
++          "legendFormat": "itens"
++        }
++      ],
++      "options": {
++        "legend": {
++          "displayMode": "table",
++          "placement": "bottom",
++          "calcs": [
++            "lastNotNull",
++            "max"
++          ]
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      },
++      "fieldConfig": {
++        "defaults": {
++          "custom": {
++            "lineWidth": 2,
++            "fillOpacity": 0,
++            "stacking": {
++              "mode": "none"
++            }
++          }
++        },
++        "overrides": []
++      }
++    }
++  ]
++}
+diff --git a/infra/grafana/provisioning/datasources/prometheus.yml b/infra/grafana/provisioning/datasources/prometheus.yml
+index 2387b2f..c5bb0f8 100644
+--- a/infra/grafana/provisioning/datasources/prometheus.yml
++++ b/infra/grafana/provisioning/datasources/prometheus.yml
+@@ -6,3 +6,11 @@ datasources:
+     access: proxy
+     url: http://prometheus:9090
+     isDefault: true
++    jsonData:
++      timeInterval: 5s
++
++  - name: Zipkin
++    uid: zipkin
++    type: zipkin
++    access: proxy
++    url: http://zipkin:9411
+diff --git a/infra/prometheus/prometheus.yml b/infra/prometheus/prometheus.yml
+index b069d32..5abf61d 100644
+--- a/infra/prometheus/prometheus.yml
++++ b/infra/prometheus/prometheus.yml
+@@ -1,8 +1,29 @@
+ global:
+   scrape_interval: 5s
++  evaluation_interval: 15s
+ 
+ scrape_configs:
+-  - job_name: stocksync
++  - job_name: inventario
+     metrics_path: /actuator/prometheus
+     static_configs:
+-      - targets: ["inventario:8081", "vendas:8082", "reposicao:8083"]
++      - targets: ["inventario:8081"]
++        labels:
++          servico: inventario
++
++  - job_name: vendas
++    metrics_path: /actuator/prometheus
++    static_configs:
++      - targets: ["vendas:8082"]
++        labels:
++          servico: vendas
++
++  - job_name: reposicao
++    metrics_path: /actuator/prometheus
++    static_configs:
++      - targets: ["reposicao:8083"]
++        labels:
++          servico: reposicao
++
++  - job_name: prometheus
++    static_configs:
++      - targets: ["localhost:9090"]
+diff --git a/reposicao/.dockerignore b/reposicao/.dockerignore
+new file mode 100644
+index 0000000..ef9ac20
+--- /dev/null
++++ b/reposicao/.dockerignore
+@@ -0,0 +1,7 @@
++.gradle
++build
++bin
++out
++.idea
++*.iml
++.vscode
+diff --git a/reposicao/Dockerfile b/reposicao/Dockerfile
+new file mode 100644
+index 0000000..a62d9bd
+--- /dev/null
++++ b/reposicao/Dockerfile
+@@ -0,0 +1,34 @@
++FROM eclipse-temurin:25-jdk-alpine AS build
++
++WORKDIR /workspace
++
++COPY gradlew gradlew
++COPY gradle gradle
++COPY build.gradle settings.gradle ./
++
++RUN chmod +x gradlew \
++    && ./gradlew dependencies --no-daemon
++
++COPY src src
++
++RUN ./gradlew bootJar --no-daemon -x test
++
++FROM eclipse-temurin:25-jre-alpine
++
++RUN addgroup -S app \
++    && adduser -S app -G app
++
++WORKDIR /app
++
++COPY --from=build /workspace/build/libs/*.jar /app/app.jar
++
++USER app
++
++EXPOSE 8083
++
++ENV SERVER_PORT=8083
++
++HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
++    CMD wget -qO- http://127.0.0.1:8083/actuator/health | grep -q '"status":"UP"' || exit 1
++
++ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]

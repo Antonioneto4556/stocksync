@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: inventario
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["inventario:8081"]
+        labels:
+          servico: inventario
+
+  - job_name: vendas
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["vendas:8082"]
+        labels:
+          servico: vendas
+
+  - job_name: reposicao
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["reposicao:8083"]
+        labels:
+          servico: reposicao
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
